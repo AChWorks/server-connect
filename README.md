@@ -10,9 +10,9 @@ Server Connect manages **outbound** connectivity on Linux servers using a single
 | --- | --- | --- |
 | **Direct** | Original host networking without Server Connect-owned VPN routing or blocking rules | Implemented; installed-host QA |
 | **Proxy Only** | Explicit local HTTP/SOCKS proxy for supported applications; no transparent host-wide routing | Implemented; installed-host QA |
-| **Smart Routing** | Independently guarded TUN: Iranian/private/protected destinations Direct; other public destinations via the selected VPN, subject to operator rules | Implemented; source-bound Debian 12/13 guest and authorized nonproduction selected IPv4/VLESS field evidence; no blanket provider/IPv6 guarantee |
+| **Smart Routing** | Independently guarded TUN: Iranian/private/protected destinations Direct; other public destinations via the selected VPN, subject to operator rules | Implemented; source-bound guest (current Debian 13 QA; historical Debian 12) and authorized nonproduction selected IPv4/VLESS field evidence; no blanket provider/IPv6 guarantee |
 
-First Stable targets **Debian 12 and Debian 13, amd64**, with systemd and usable TUN/nftables. Other distributions, architectures and untested real provider paths are **not advertised as supported**. Public selected IPv6 positive field-path evidence is incomplete; live REALITY testing remains Owner-deferred. No claim about country classification is proof of real physical routing or provider reachability.
+First Stable targets **Debian 12 and Debian 13, amd64**, with systemd and usable TUN/nftables. Current installed-host CI qualifies Debian 13; prior Debian 12 evidence remains source-bound. Other distributions, architectures and untested real provider paths are **not advertised as supported**. Public selected IPv6 positive field-path evidence is incomplete; live REALITY testing remains Owner-deferred. No claim about country classification is proof of real physical routing or provider reachability.
 
 ### Iran traffic policy
 

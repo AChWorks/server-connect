@@ -2,7 +2,7 @@
 """Fail-closed, dependency-free regression checks for privileged CI admission.
 
 These checks inspect the actual checked-out workflow source. They complement,
-but do not replace, GitHub's trusted-default-branch event handling.
+but do not replace, GitHub's trusted-base-branch event handling.
 """
 from __future__ import annotations
 
@@ -61,14 +61,22 @@ require('[[ $(git rev-parse HEAD^1) == "$EXPECTED_BASE" ]]' in scope_job and
         "selector does not verify exact event parents")
 require('[[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]]' in scope_job,
         "selector does not verify manual identity")
-require("        debian: ['13', '12']\n" in installed_job,
-        "supported installed targets changed without reviewed coverage")
-require("      fail-fast: false\n" in installed_job,
-        "one target failure must not cancel the other target's evidence")
-require("      SC_QA_DEBIAN_VERSION: ${{ matrix.debian }}\n" in installed_job,
-        "matrix target is not bound to the shared installed harness")
+require("    name: debian13-systemd-lifecycle\n" in installed_job and
+        "      SC_QA_DEBIAN_VERSION: '13'\n" in installed_job and
+        "    strategy:" not in installed_job and "matrix." not in installed_job,
+        "installed qualification must use the Owner-approved Debian 13 lane only")
 require('"debian-${SC_QA_DEBIAN_VERSION}-amd64"' in installed_job,
         "target-specific bundle construction missing")
+
+# Native online prerequisite smoke also uses Debian 13 exclusively. The
+# release index still binds both artifact targets, not two OS test jobs.
+candidate_source = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+online = candidate_source.split("\n  online-prerequisites-debian:\n", 1)[1].split("\n  source-and-real-core:\n", 1)[0]
+require("    name: online-prerequisites-debian13\n" in online and
+        "      image: debian:trixie-slim\n" in online and
+        "      SC_QA_DEBIAN_VERSION: '13'\n" in online and
+        "    strategy:" not in online and "matrix." not in online,
+        "online prerequisite qualification must use Debian 13 only")
 
 # Exercise the policy's two intended branches (with exact expression above):
 # workflow_dispatch is allowed only after GitHub authenticates an Actions
@@ -118,52 +126,14 @@ require("runs-on: ubuntu-24.04\n" in source, "ephemeral hosted runner required")
 require("secrets." not in source and "environment:" not in source,
         "privileged workflow unexpectedly references secrets/environment")
 
-# Metadata-only evidence may follow a successful, explicitly dispatched
-# Debian12 lifecycle. The sole upload is the identity/checksum JSON; no
-# installable archive, binary, log, profile or directory is permitted.
-handoff_gate = (
-    "        if: ${{ success() && github.event_name == 'workflow_dispatch' "
-    "&& matrix.debian == '12' }}\n"
-)
-steps = re.split(r"(?m)^      - name: ", installed_job)[1:]
-upload_steps = [step for step in steps if "uses: actions/upload-artifact@" in step]
-require(len(upload_steps) == 1, "missing/additional artifact upload step")
-upload = upload_steps[0]
-require(upload == steps[-1], "artifact upload must follow all lifecycle checks")
-require(handoff_gate in upload, "artifact upload admits unsuccessful/non-dispatch/non-Debian12 runs")
-require("        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n" in upload,
-        "artifact action is not the reviewed immutable version")
-require("          name: server-connect-debian12-qa-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}\n" in upload,
-        "artifact identity is not explicit QA evidence candidate/run-attempt scope")
-for setting in ("retention-days: 1", "compression-level: 0", "if-no-files-found: error", "overwrite: false"):
-    require(f"          {setting}\n" in upload, f"artifact setting changed: {setting}")
-inputs = re.findall(r"^          ([a-z-]+):", upload, re.MULTILINE)
-require(len(inputs) == 6 and set(inputs) == {
-    "name", "retention-days", "compression-level", "if-no-files-found", "overwrite", "path",
-}, "unreviewed/duplicate artifact input")
-path_parts = upload.split("          path: |\n")
-require(len(path_parts) == 2, "missing/ambiguous artifact path allowlist")
-require(path_parts[1].splitlines() == [
-    "            build/installed-qa/debian12-qa-handoff.json",
-], "artifact upload must contain only the JSON evidence, never installable bytes")
-identity_steps = [step for step in steps if step.startswith("Record successful Debian 12 QA build evidence\n")]
-require(len(identity_steps) == 1 and identity_steps[0] == steps[-2],
-        "exact-build identity must be recorded immediately before upload")
-require(handoff_gate in identity_steps[0], "identity step bypasses the artifact gate")
-require('[[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]' in identity_steps[0],
-        "handoff candidate identity is not rechecked")
-archive_parts = identity_steps[0].split("          archive_paths = (\n")
-require(len(archive_parts) == 2, "missing/ambiguous archive evidence inputs")
-archive_inputs = archive_parts[1].split("          )\n", 1)
-require(len(archive_inputs) == 2 and archive_inputs[0].splitlines() == [
-    "              'dist/server-connect-0.1.0-dev-debian12-amd64-local-qa.tar.gz',",
-    "              'build/installed-qa/server-connect-hostqa-update-valid.tar.gz',",
-    "              'build/installed-qa/server-connect-hostqa-update-invalid-unit.tar.gz',",
-], "metadata must identify exactly the three tested QA archives")
+# The retired Debian 12 metadata handoff has no active consumer. No CI
+# archive, binary, log, or profile upload is authorized in installed QA.
+require("actions/upload-artifact@" not in source,
+        "installed QA must not publish artifacts")
 
 print("INSTALLED_HOST_WORKFLOW_POLICY=PASS")
 print("TRUSTED_BASE_ADMISSION_CASES=PASS")
 print("TRUSTED_EXACT_DIFF_SELECTION=PASS")
 print("EXACT_CANDIDATE_IDENTITY_POLICY=PASS")
-print("EXPLICIT_DEBIAN12_DEBIAN13_INSTALLED_MATRIX=PASS")
-print("DEBIAN12_QA_METADATA_ONLY_ARTIFACT_POLICY=PASS")
+print("DEBIAN13_ONLY_INSTALLED_QA_POLICY=PASS")
+print("NO_INSTALLED_QA_ARTIFACT_UPLOAD=PASS")

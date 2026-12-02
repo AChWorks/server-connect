@@ -15,11 +15,7 @@ if [[ $# != 2 || ! -f $1 || ! -f $2 ]]; then
   exit 2
 fi
 qa_version=${SC_QA_DEBIAN_VERSION:-13}
-case "$qa_version" in
-  12) qa_suite=bookworm ;;
-  13) qa_suite=trixie ;;
-  *) echo 'QA target must be Debian 12 or Debian 13' >&2; exit 2 ;;
-esac
+[[ $qa_version == 13 ]] || { echo 'Online-host QA is Debian 13 only' >&2; exit 2; }
 bundle=$(realpath -- "$1")
 bootstrap=$(realpath -- "$2")
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
@@ -53,7 +49,6 @@ trap 'exit 143' TERM
 
 printf '=== Build native Debian %s minimal systemd fixture while runner is disposable ===\n' "$qa_version"
 docker build --pull -f scripts/qa/Dockerfile.online-minimal-systemd \
-  --build-arg "DEBIAN_SUITE=$qa_suite" \
   --build-arg "SC_QA_DEBIAN_VERSION=$qa_version" \
   -t "$image" scripts/qa
 # Bridge networking is required ONLY for the guest's native Debian APT

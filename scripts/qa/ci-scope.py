@@ -15,7 +15,7 @@ from pathlib import Path
 LANES = frozenset(("go", "go_cmd", "go_internal", "race", "terminal",
                    "package", "bootstrap", "online", "field", "policy",
                    "fixtures", "installed", "layout", "examples", "bootstrap_ux",
-                   "package_contract", "field_archive"))
+                   "package_contract"))
 DOCS = {"README.md", "AGENTS.md", "achworks.yaml"}
 GO_COMPARE = "scripts/qa/ci-go-scope/main.go"
 DISTRIBUTION_DOC = "docs/OFFLINE-DISTRIBUTION.md"
@@ -26,14 +26,7 @@ FIELD = {
     "native-startup-concurrent-syn.py",
     "native-stop-concurrent-syn.py",
 }
-FIELD_ARCHIVE = {"host-debian12-proxy-lifecycle.py", "test-debian12-proxy-lifecycle.py"}
 POLICY_TESTS = {"scripts/qa/test-ci-scope.py", "scripts/qa/test-installed-workflow-policy.py"}
-# Retired synthetic boot fixture; main's old trusted workflow still reads
-# these until the scope workflow is integrated. Remove these files and this
-# transition entry together after integration.
-RETIRED_BOOT_FIXTURE = {"scripts/qa/activation-boot-guard.py",
-                        "scripts/qa/test-activation-boot-guard.py",
-                        "scripts/qa/test-activation-boot-qa.sh"}
 # Actual guest tests (and their shared nativeAdmissionFixture) used by
 # test-installed-host.sh / host-native-docker-recovery.sh.
 GUEST_GO_TESTS = {
@@ -98,7 +91,7 @@ def classify(paths):
             continue
         if path in DOCS or (path.startswith("docs/") and path.endswith(".md")):
             continue
-        if path in POLICY_TESTS or path in RETIRED_BOOT_FIXTURE:
+        if path in POLICY_TESTS:
             selected.add("policy")
             continue
         if path == ".github/workflows/installed-host-qa.yml":
@@ -162,9 +155,6 @@ def classify(paths):
             name = path.removeprefix("scripts/qa/")
             if name in FIELD:
                 selected.add("field")
-                continue
-            if name in FIELD_ARCHIVE:
-                selected.add("field_archive")
                 continue
             if name == "test-terminal-ux.py":
                 selected.update(("terminal", "bootstrap_ux"))

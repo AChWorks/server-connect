@@ -2168,7 +2168,7 @@ os.execv(sys.argv[1], sys.argv[1:])
 
     def test_keyless_mirror_index_resolves_debian_and_rejects_tamper(self):
         if not Path('/etc/os-release').read_text().count('VERSION_ID="13"'):
-            self.skipTest('fixture has Debian 13 target; Debian 12 is exercised in installed-host CI')
+            self.skipTest('fixture requires the Debian 13 QA environment')
         server = self.https_servers[1][0]
         base = f'https://localhost:{server.server_port}/{self.case.name}/'
         index = self.case / 'release-index.json'

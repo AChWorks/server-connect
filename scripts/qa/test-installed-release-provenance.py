@@ -2,7 +2,7 @@
 """Rootless execution of the actual installer release staging and audit path.
 
 No systemd, root-owned installation, network, live service or product state
-is touched. Installed Debian12/13 guest tests separately prove real lifecycle.
+is touched. Installed Debian 13 guest tests separately prove real lifecycle.
 """
 from __future__ import annotations
 
@@ -893,7 +893,7 @@ class FirstInstallIntentTests(unittest.TestCase):
     def completed_first_fixture(self):
         # Prepare an exact inode/receipt claim plus a complete fake installed
         # unit inventory. The real systemd + manager checks are separately
-        # exercised against root Debian12/13 in installed-host QA.
+        # exercised against root Debian 13 in installed-host QA.
         self.first_stage_crash(after_publish=True)
         script=b"#!/bin/sh\n[ \"$1\" = installer-check-service ]\n"
         for manager in (self.source/"bin/server-connect",

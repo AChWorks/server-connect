@@ -845,7 +845,7 @@ if [ "$payload_trial" = yes ]; then
 fi
 # The native DNS-only packet lab has no PHP/WordPress claim. Do not require
 # Debian 13's PHP 8.4 fixture just to exercise the same genuine TUN/Core and
-# independent DNS witnesses in a disconnected Debian 12 guest.
+# independent DNS witnesses in a disconnected Debian 13 guest.
 if [ "$native_dns_trial" != yes ] && [ "$native_installed_trial_mode" != yes ]; then
   # mkdir is exclusive: only a successfully created QA-owned fixture is
   # eligible for cleanup, including when WordPress setup partially fails.

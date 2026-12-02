@@ -42,7 +42,6 @@ class ScopeTest(unittest.TestCase):
             (["scripts/release-auth.py"], {"bootstrap", "package", "package_contract", "installed"}),
             (["scripts/qa/test-field-netns-recovery.py"], {"field"}),
             (["scripts/qa/native-startup-concurrent-syn.py"], {"field"}),
-            (["scripts/qa/test-debian12-proxy-lifecycle.py"], {"field_archive"}),
             ([".github/workflows/ci.yml"], scope.LANES - {"installed"}),
             (["scripts/qa/ci-scope.py"], scope.LANES),
             (["scripts/qa/new-installed-helper.sh"], scope.LANES),
