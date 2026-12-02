@@ -79,3 +79,4 @@ Default source builds report `0.1.0-dev`; a clean, immutable versioned `0.1.0` r
 Project truth has one owner per topic: [Project specification](docs/PROJECT-SPEC.md) (product scope), [Architecture](docs/ARCHITECTURE.md) (design), [Safety and recovery](docs/SAFETY-RECOVERY.md) (runtime and rollback), [Distribution](docs/OFFLINE-DISTRIBUTION.md) (packages and installation), [Acceptance](docs/ACCEPTANCE.md) (test contracts), [Issues](https://github.com/AChWorks/server-connect/issues) (open decisions) and PRs/CI/Releases (exact results). See [AGENTS.md](AGENTS.md) for contributor constraints.
 
 **License:** The first-party project is [MPL-2.0](LICENSE). The bundled upstream Core, Go dependencies, Public Suffix List and Iranian datasets retain their applicable third-party notices and attribution in the immutable archives. Approved data sources remain unchanged; publishing is a separate Owner decision.
+
