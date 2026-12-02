@@ -11,6 +11,20 @@
 
 Owner-approved **proportional recovery** requires representative evidence for normal Disconnect, unexpected Core exit, safe restoration of Direct/off, and common selected-path failures. It does not demand exhaustive fault permutations or a guarantee against arbitrary simultaneous privileged host writers. Unknown ownership still preserves third-party resources and is reported uncertain; unsupported paths are not labeled PASS.
 
+## Change-scoped CI
+
+The [scope selector](../scripts/qa/ci-scope.py) uses the complete effective Git diff, including deletions and renames. Select the smallest relevant qualification; do not repeat an unchanged test merely because the PR was merged.
+
+| Changed inputs | Qualification |
+| --- | --- |
+| README, contributor instructions, Markdown under docs | No product build or test. Only lightweight scope and required-check reconciliation. |
+| Go source | Affected Go package(s), native prerequisites and selected runtime/terminal/installed checks. Internal runtime changes include dependent CLI and journal race checks. |
+| Go tests only | Relevant Go package; installed tests only for guest-related or unclassified internal test inputs. |
+| Installer, release tools, bundle, dependency and dataset inputs | Relevant package, bootstrap, native online prerequisites and installed checks; shared or unknown inputs qualify conservatively. |
+| QA helpers, fixture tests, CI policy | Their corresponding qualification lanes, not unrelated product checks. |
+
+Candidate QA runs on pull requests, not again on every merge to main. The existing required check reports success only when the selected unprivileged jobs succeeded and unselected jobs were skipped. The separate installed-host workflow preserves trusted-base, same-repository admission and exact merge-parent validation. Unknown runtime inputs select full qualification. Both workflows support explicit full manual qualification; privileged installed-host execution remains separately gated. The release matrix below applies when qualifying a release or a materially affected behavior, not to every documentation edit.
+
 ## Required release matrix
 
 | Area | Observable acceptance | Evidence |
@@ -31,7 +45,7 @@ Owner-approved **proportional recovery** requires representative evidence for no
 | Optional foreign Direct-first probing | **Not a prerequisite** for initial static exception support. If shipped, Direct success is path-bound and failures affect only **new** flows, without replaying transactions or flapping | Separate opted-in functional and negative cases |
 | Optional Cloudflare website ingress | **Not a first outbound-only release gate.** If advertised later: approved hostname/origin, official cloudflared identity, reachable Cloudflare egress (Direct or verified VPN), fresh uncached **origin** request, independent connector failure/credentials/DNS/TLS checks | Actual external origin receipt plus separated cloudflared/outbound health |
 
-### Native physical acceptance matrix (source-bound, including PR #127)
+### Native physical acceptance matrix (source-bound)
 
 Use the [Issue #5 field evidence](https://github.com/AChWorks/server-connect/issues/5)
 and the [PR #127 test record](https://github.com/AChWorks/server-connect/pull/127)
@@ -74,7 +88,7 @@ checks. Current test outcomes are recorded per source identity in Issue #5;
 not every release-matrix scenario is accepted. No Merge/Release/Production
 until author-separated independent review and applicable separate Owner approval.
 
-### Exact-candidate hybrid-IP and dual-stack acceptance (current development)
+### Exact-candidate hybrid-IP and dual-stack acceptance
 
 For a candidate that incorporates the two-source Iran country policy, independently verify the **actual pinned source hashes, CIDR intersection, excluded second-source-only cloud addresses, operator `--iran-coverage dbip` fallback, stored CIDR VPN precedence, offline package source/license pair and refusal of missing/tampered members**, plus old installed-release removal/update. Country agreement alone does not prove current physical location. Future GeoSite Direct activation requires authenticated DNS/IP correlation and separate negative source-spoofing evidence.
 
@@ -141,11 +155,11 @@ These are **different evidence levels**, not interchangeable versions of a PASS:
 | Historical Debian 13 QEMU/legacy guarded trial | Narrow v4-journal/fresh-SSH and foreign-client witness regression | Acceptance of the newer official-Core-native lifecycle |
 | Independently authorized nonproduction physical host | Only the exact installed candidate/real packet paths and original management/hosting behavior actually measured | Other source revisions, untested transports or production permission |
 
-Current source and installed-host checks use [`test-installed-host.sh`](../scripts/qa/test-installed-host.sh) and the [actual installed Native lifecycle](../scripts/qa/host-installed-native-connect.sh). The installed Debian 12/13 systemd guests exercise official-Core VLESS/Direct traffic, independent Health/Recovery and exact five-inventory restoration. Earlier [installed-host CI](https://github.com/AChWorks/server-connect/actions/runs/44326932048) lacked the current Debian 12 Native-positive lane; the original Incus evidence is bound to its own revision. The Debian 12 nftables set/chain ordering and TCP-protocol-rendering differences are handled by strict, owner-checked parsers ([Architecture](ARCHITECTURE.md#native-smart-routing-candidate-lifecycle-not-general-host-admitted), [Safety](SAFETY-RECOVERY.md#native-inbound-reply-guard-issue-3-development-candidate)). Treat those as verified **guest-only** behavior only when the exact candidate's installed CI succeeds, never as public-provider or physical-host acceptance.
+Current source and installed-host checks use [`test-installed-host.sh`](../scripts/qa/test-installed-host.sh) and the [actual installed Native lifecycle](../scripts/qa/host-installed-native-connect.sh). The installed Debian 12/13 systemd guests exercise official-Core VLESS/Direct traffic, independent Health/Recovery and exact five-inventory restoration. The Debian 12 nftables set/chain ordering and TCP-protocol-rendering differences are handled by strict, owner-checked parsers ([Architecture](ARCHITECTURE.md#native-smart-routing-candidate-lifecycle-not-general-host-admitted), [Safety](SAFETY-RECOVERY.md#native-inbound-reply-guard-issue-3-development-candidate)). Treat those as verified **guest-only** behavior only when the exact candidate's installed CI succeeds, never as public-provider or physical-host acceptance.
 
 **Two non-negotiable physical regressions:** An established foreign SSH session passed Direct/off positive controls but was reset during native Apply. Merely marking existing conntrack replies was insufficient when connections predated conntrack or appeared reversed; an **exact accepted TCP socket four-tuple** guard preserved application-level SSH replies without exempting all new outbound traffic to that foreign IP. Separately, Core `SIGKILL` left real orphan RPDB rules: safe cleanup must require its specific current-boot ownership/consumed operation claim and refuse foreign/aliased table references. Source and isolated regressions exist; physical old/new SSH, website replies
 and crash recovery must be bound to the actual installed packet-affecting candidate
-before claiming a field result. Issue #5 and PR #127 record the current bounded
+before claiming a field result. Issue #5 and PR #127 record source-bound
 witnesses; a later packet-routing change invalidates their transferability.
 See the [physical evidence and fixes in Issue #3](https://github.com/AChWorks/server-connect/issues/3#issuecomment-6987698584) and [original bound field proof in Issue #2](https://github.com/AChWorks/server-connect/issues/2#issuecomment-6807595141).
 
@@ -211,6 +225,6 @@ Use this as a **navigation index for reproducible regressions**, not a record of
 
 ## Delivery sequence
 
-The next meaningful network milestone is **one real independently guarded Smart Routing TUN vertical slice** with two-sided Iran Direct/foreign VPN proof, no per-job workstream, protected SSH/foreign-client website replies and genuine DNS/UDP/IPv4/IPv6 truthfulness. Then finish Runtime Guard and host safety, official/mirror/offline package acceptance and representative field checks. A signed release must not advertise unimplemented features.
+Official v0.1.0 has been published. Remaining published-byte lifecycle, Mirror parity and applicable field acceptance are owned by [Issue #5](https://github.com/AChWorks/server-connect/issues/5) and the relevant open behavior Issues. Reuse valid source-bound evidence and requalify affected behavior when inputs change; a release must not advertise unimplemented or unverified features.
 
 A failed or incomplete required test remains open in its owning Issue and exact PR/CI evidence. The complete runtime recovery rules are in [SAFETY-RECOVERY.md](SAFETY-RECOVERY.md); packaging trust in [OFFLINE-DISTRIBUTION.md](OFFLINE-DISTRIBUTION.md).

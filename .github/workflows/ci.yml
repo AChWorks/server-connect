@@ -2,8 +2,7 @@ name: Candidate QA
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +12,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  source-and-real-core:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      candidate: ${{ steps.select.outputs.candidate }}
+      go: ${{ steps.select.outputs.go }}
+      installed: ${{ steps.select.outputs.installed }}
+      fixtures: ${{ steps.select.outputs.fixtures }}
+      race: ${{ steps.select.outputs.race }}
+      go_internal: ${{ steps.select.outputs.go_internal }}
+      go_cmd: ${{ steps.select.outputs.go_cmd }}
+      terminal: ${{ steps.select.outputs.terminal }}
+      package: ${{ steps.select.outputs.package }}
+      bootstrap: ${{ steps.select.outputs.bootstrap }}
+      online: ${{ steps.select.outputs.online }}
+      field: ${{ steps.select.outputs.field }}
+      policy: ${{ steps.select.outputs.policy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select checks for exact effective candidate
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]]
+          if [[ $EVENT == workflow_dispatch ]]; then
+            python3 -B scripts/qa/ci-scope.py --full >> "$GITHUB_OUTPUT"
+          else
+            [[ $(git rev-parse HEAD^1) == "$EXPECTED_BASE" ]]
+            [[ $(git rev-parse HEAD^2) == "$EXPECTED_HEAD" ]]
+            python3 -B scripts/qa/ci-scope.py --base "$EXPECTED_BASE" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: CI selection and installed admission regressions
+        if: steps.select.outputs.policy == 'true'
+        run: |
+          set -euo pipefail
+          python3 -B scripts/qa/test-ci-scope.py
+          python3 -B scripts/qa/test-installed-workflow-policy.py
+
+  fixture-regressions:
+    needs: scope
+    if: needs.scope.outputs.fixtures == 'true' || (needs.scope.outputs.installed == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.repository.id)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unprivileged installed-fixture regressions
+        run: |
+          set -euo pipefail
+          bash scripts/qa/test-host-apt-only.sh
+          bash scripts/qa/test-host-qa-assertions.sh
+          bash scripts/qa/test-host-coexistence.sh
+          bash scripts/qa/test-installer-rollback-backups.sh
+          bash scripts/qa/test-docker-owned-cleanup.sh
+          for test in scripts/qa/test-{activation-boot-guard,activation-guard-inspect,wp-fcgi-check,wp-proxy-prepend,tun-dns-wire,tun-native-apps,tun-payload-wire,tun-ipv6-wire,tun-wp-check}.py; do
+            python3 -B "$test"
+          done
+
+  candidate-tests:
+    needs: scope
+    if: needs.scope.outputs.candidate == 'true'
     runs-on: ubuntu-24.04
     # Product APT execution policy is intentionally verified against the
     # advertised Debian 13 environment. Ubuntu's APT layout is not equivalent.
@@ -45,11 +112,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Pinned Go toolchain
+        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true' || needs.scope.outputs.terminal == 'true' || needs.scope.outputs.package == 'true'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.1'
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - name: Download and verify genuine upstream core (test/build only)
+        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true' || needs.scope.outputs.package == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -60,21 +130,14 @@ jobs:
           echo 'e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee  build/ci/sing-box.tar.gz' | sha256sum --check
           tar -xzf build/ci/sing-box.tar.gz -C build/ci
           build/ci/sing-box-1.14.3-linux-amd64/sing-box version
-      - name: Unit tests, pinned-core local VLESS integration, static Go checks
-        shell: bash
-        env:
-          SC_TEST_SINGBOX: ${{ github.workspace }}/build/ci/sing-box-1.14.3-linux-amd64/sing-box
+      - name: Terminal and post-install finalizer
+        if: needs.scope.outputs.terminal == 'true'
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-terminal-ux.py
+      - name: Field QA harness regressions (unprivileged)
+        if: needs.scope.outputs.field == 'true'
         run: |
           set -euo pipefail
-          go vet ./...
-          go test ./... -count=1 -timeout=100s -v
-          # Exercise the real Linux PTY menu and interactive post-install
-          # finalizer without installing anything or changing host networking.
-          PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-terminal-ux.py
-          # Report explicit PASS results for both security objectives. These
-          # Linux tests now FAIL rather than SKIP on missing/unsafe systemctl.
-          go test ./internal/sc -run '^(TestSystemctlCommandIgnoresPATHShadow|TestSystemctlCommandPinsNativeAndSanitizesEnvironment)$' -count=1 -v
-          sh -n bundle/install.sh scripts/package.sh scripts/bootstrap-online.sh
+          mkdir -p build/ci
           # This privileged field harness is only for explicitly approved
           # disposable hosts, never run its real netns/TUN path in CI.
           bash -n scripts/qa/field-selected-tun-netns.sh
@@ -137,10 +200,18 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-field-udp-dns-wire.py
           # Read-only VM reply witness; unprivileged protocol/negative checks only.
           PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-vm-foreign-reply-witness.py
-          python3 scripts/qa/test-package-targets.py
-          python3 -I -B scripts/qa/test-installed-release-provenance.py
-          PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-debian12-proxy-lifecycle.py
-          sh -n scripts/qa/host-bundle-target-refusal.sh
+          bash -n scripts/qa/native-reply-mark-netns.sh
+          python3 - <<'PYQA'
+          import ast
+          from pathlib import Path
+          for path in ('native-startup-concurrent-syn.py', 'native-stop-concurrent-syn.py', 'generate-iran-dbip-lite-snapshot.py'):
+              ast.parse(Path('scripts/qa', path).read_text())
+          PYQA
+      - name: Bootstrap validation and privilege boundary
+        if: needs.scope.outputs.bootstrap == 'true'
+        run: |
+          set -euo pipefail
+          sh -n scripts/bootstrap-online.sh
           # Disposable Debian container ONLY: exercise real unprivileged ->
           # sudo env_reset -> clean /usr/bin/env -i -> root shell boundary.
           # The temporary sudoers entry is removed even on test failure.
@@ -150,45 +221,64 @@ jobs:
           SC_QA_SUDO_ENTRY=1 python3 scripts/test_bootstrap_online.py
           rm -f /etc/sudoers.d/server-connect-qa
           trap - EXIT
-      - name: Native Debian 13 host preflight and prepared-journal race QA
-        shell: bash
+      - name: Package and field archive contract regressions
+        if: needs.scope.outputs.package == 'true'
         run: |
           set -euo pipefail
-          # Keep the earlier native APT/online-bootstrap tests in the
-          # minimal Debian environment. Only this later step installs the
-          # C compiler required by the journal race detector.
+          for script in bundle/install.sh scripts/package.sh scripts/qa/host-bundle-target-refusal.sh; do sh -n "$script"; done
+          python3 -B scripts/qa/test-package-targets.py
+          python3 -I -B scripts/qa/test-installed-release-provenance.py
+          PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-debian12-proxy-lifecycle.py
+      - name: Selected Go packages with native prerequisites
+        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true'
+        shell: bash
+        env:
+          SC_TEST_SINGBOX: ${{ github.workspace }}/build/ci/sing-box-1.14.3-linux-amd64/sing-box
+          ALL_GO: ${{ needs.scope.outputs.go }}
+          CMD_GO: ${{ needs.scope.outputs.go_cmd }}
+          INTERNAL_GO: ${{ needs.scope.outputs.go_internal }}
+        run: |
+          set -euo pipefail
+          # Keep the bootstrap/privilege tests in the minimal Debian
+          # environment. Native Go tests run once with their actual tools.
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iproute2 gcc libc6-dev
           test -x /usr/bin/ip
-          PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-activation-boot-guard.py
-          # Run selected-kernel RPDB acceptance AFTER native iproute2 is installed.
-          # Restricted runners may SKIP unshare; missing iproute2 is not acceptable here.
-          # The selected-host wrong-underlay tests must NOT silently SKIP:
-          # their local DNS and TCP listeners prove no wrong-device traffic
-          # and a positive expected-device path through real Linux sockets.
-          go test ./internal/sc -run '^(TestPreflight|TestUnderlay|TestSelectedUnderlay|TestHostDrift|TestSelectivePolicyKernelRoutingInPrivateNamespace)' -count=1 -v | tee build/ci/native-route-tests.log
-          for name in TestSelectedUnderlayDNSWrongInterfaceNoQuery TestSelectedUnderlayTCPWrongInterfaceNoConnect; do
-            if ! grep -Eq "^--- PASS: ${name} \\(" build/ci/native-route-tests.log; then
-              echo "Required native selected-underlay test did not PASS: ${name}" >&2
-              exit 1
-            fi
-          done
-          echo 'SELECTED_UNDERLAY_NATIVE_NONSKIP=PASS'
-          go test ./cmd/server-connect -run '^(TestHostDriftCLI|TestHostDriftMenu)' -count=1 -v
+          packages=()
+          if [[ $ALL_GO == true ]]; then
+            packages=(./...)
+          else
+            if [[ $CMD_GO == true ]]; then packages+=(./cmd/server-connect); fi
+            if [[ $INTERNAL_GO == true ]]; then packages+=(./internal/sc); fi
+          fi
+          test "${#packages[@]}" -gt 0
+          go vet "${packages[@]}"
+          go test "${packages[@]}" -count=1 -timeout=100s -v | tee build/ci/native-route-tests.log
+          if [[ $ALL_GO == true || $INTERNAL_GO == true ]]; then
+            for name in TestSelectedUnderlayDNSWrongInterfaceNoQuery TestSelectedUnderlayTCPWrongInterfaceNoConnect TestSystemctlCommandIgnoresPATHShadow TestSystemctlCommandPinsNativeAndSanitizesEnvironment; do
+              if ! grep -Eq "^--- PASS: ${name} \\(" build/ci/native-route-tests.log; then
+                echo "Required native test did not PASS: ${name}" >&2
+                exit 1
+              fi
+            done
+            echo 'REQUIRED_NATIVE_NONSKIP=PASS'
+          fi
+      - name: Prepared journal race regression
+        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.race == 'true'
+        run: |
+          set -euo pipefail
           # Journal checks are non-networking: exercise descriptor identity,
           # strict JSON, crash/restart semantics and nonblocking FIFO rejection.
           go test -race ./internal/sc -run '^(TestActivationJournal|TestSharedLifecycleFlock)' -count=1 -timeout=120s -v
+      - name: Native CLI preflight and drift smoke
+        if: needs.scope.outputs.go == 'true'
+        run: |
+          set -euo pipefail
           # GitHub's checkout is runner-owned inside this container. Trust
           # only this ephemeral checkout for Go VCS stamping (do not disable it).
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0=safe.directory
           export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
           go build -o build/ci/server-connect-cli ./cmd/server-connect
-          # Historical v1/v2/v3 creation is retired. Keep exact persisted-journal
-          # inspection/abandon and native recovery coverage without constructing
-          # new legacy trials or touching kernel routing.
-          go test ./cmd/server-connect -count=1 -run '^(TestRetiredSelectiveCreationCLIIsInert|TestSelectiveIntentCLIAbandonPreparedOnly|TestRetiredSelectiveLiveCLIIsInert)$' -v
-          go test ./internal/sc -count=1 -run '^(TestSelectiveAbandon|TestLegacyRecoveryRefusesUnwatchedCustomState|TestGuardedRecoveryDispatch)' -v
-          echo 'RETIRED_LEGACY_CREATION_AND_RECOVERY=PASS'
           # host-drift requires a private 0600 baseline. The retired v1 staging
           # used to set this umask earlier; keep it with the actual consumer.
           umask 077
@@ -261,6 +351,7 @@ jobs:
           assert 'data' not in response
           PYQA
       - name: Local QA artifact and digest-verified online acquisition smoke
+        if: needs.scope.outputs.package == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -368,6 +459,8 @@ jobs:
   # Debian prerequisites and still reject an unreachable archive without
   # ever invoking the product installer. No customer host is touched.
   online-prerequisites-debian:
+    needs: scope
+    if: needs.scope.outputs.online == 'true'
     name: online-prerequisites-debian${{ matrix.debian }}
     runs-on: ubuntu-24.04
     strategy:
@@ -578,3 +671,36 @@ jobs:
           test -z "$(find /root -maxdepth 1 -name '.server-connect-bootstrap.*' -print)"
           rm -f -- "$local_archive"
           printf 'DEBIAN%s_LOCAL_ASSET_APT_AND_MISSING_ONLY=PASS (no product install, no foreign project download)\n' "$SC_QA_DEBIAN_VERSION"
+
+
+  # Keep the existing required status context. A skipped test lane is only
+  # accepted when the exact diff did not select it; failures never pass.
+  source-and-real-core:
+    needs: [scope, candidate-tests, online-prerequisites-debian, fixture-regressions]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reconcile selected QA results
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          CANDIDATE_SELECTED: ${{ needs.scope.outputs.candidate }}
+          CANDIDATE_RESULT: ${{ needs.candidate-tests.result }}
+          ONLINE_SELECTED: ${{ needs.scope.outputs.online }}
+          ONLINE_RESULT: ${{ needs.online-prerequisites-debian.result }}
+          FIXTURE_SELECTED: ${{ needs.scope.outputs.fixtures == 'true' || (needs.scope.outputs.installed == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.repository.id) }}
+          FIXTURE_RESULT: ${{ needs.fixture-regressions.result }}
+        run: |
+          set -euo pipefail
+          [[ $SCOPE_RESULT == success ]]
+          check_lane() {
+            case "$1:$2" in
+              true:success|false:skipped) ;;
+              *) echo "Unexpected result for $3: selected=$1 result=$2" >&2; exit 1 ;;
+            esac
+          }
+          check_lane "$CANDIDATE_SELECTED" "$CANDIDATE_RESULT" candidate
+          check_lane "$ONLINE_SELECTED" "$ONLINE_RESULT" online-prerequisites
+          check_lane "$FIXTURE_SELECTED" "$FIXTURE_RESULT" fixture-regressions
+          if [[ $CANDIDATE_SELECTED == false && $ONLINE_SELECTED == false && $FIXTURE_SELECTED == false ]]; then
+            echo 'No Candidate QA tests required by the effective diff.'
+          fi

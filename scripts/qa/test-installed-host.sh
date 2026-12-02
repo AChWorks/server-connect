@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Exact QA-only lifecycle in ephemeral Debian 12/13 systemd containers.
-# Debian13 retains the full native product/guard experiment. Debian12 proves
-# installed Direct/Proxy Only and legacy native-Apply refusal, plus a separate
-# disconnected real-Core native TUN DNS packet lab (not product Apply).
+# Both targets exercise installed Direct/Proxy Only and Native lifecycle,
+# with target-specific kernel fixtures and persisted-record recovery tests.
 # The original installer/lifecycle guest remains Docker --network none.
 # A separate short-lived connected guest tests online prerequisite acquisition
 # before its own network is disconnected. NEVER run on a production host;

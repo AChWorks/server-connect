@@ -2,7 +2,7 @@
 
 **Product goal:** [PROJECT-SPEC.md](PROJECT-SPEC.md). This document owns *how components interact*, how traffic is classified, and which host resources Server Connect may change. It does not record active Issues, test runs or the history of experimental implementations.
 
-## Selected implementation direction (2026-11-07)
+## Implementation direction
 
 The Owner selected **simplifying this same Server Connect product**: use the
 **official sing-box native Linux TUN, routing, DNS, and rule-set facilities**
@@ -12,7 +12,7 @@ official/mirror/offline distribution, and the canonical product requirements.
 Retire old QA-only native machinery only after replacement acceptance, rather
 than breaking Direct/Proxy Only or deleting negative safety evidence.
 
-The bounded new compiler/CLI entry point is
+The read-only compiler/CLI entry point is
 `smart-routing-rules preview-native`: it reads the selected saved profile and
 operator rules, generates one official-Core-owned `auto_route`/`auto_redirect`
 policy, checks that config against the pinned Core, and reports an opaque
@@ -40,8 +40,9 @@ The integrated native recovery now has a narrow current-boot, consumed
 Core-start-claim exception to clean only independently attested orphan
 rule bodies while rejecting alias/foreign references and preserving unknown
 ownership. See [the current guard rules](SAFETY-RECOVERY.md#native-inbound-reply-guard-issue-3-development-candidate).
-That source/isolated repair is **not yet physical crash-recovery acceptance
-for the current integrated candidate**; never flush unrelated host rules.
+Source/isolated proof alone is not physical crash-recovery acceptance;
+use the source-bound evidence linked from [Acceptance](ACCEPTANCE.md).
+Never flush unrelated host rules.
 
 ### Native Smart Routing candidate lifecycle (not general-host admitted)
 

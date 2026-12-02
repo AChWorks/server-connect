@@ -5,23 +5,6 @@ name: Installed-host QA (isolated)
 # pull_request: that would make its admission rule PR-modifiable.
 on:
   pull_request_target:
-    paths:
-      - '.github/workflows/installed-host-qa.yml'
-      - 'bundle/install.sh'
-      - 'bundle/server-connect.service'
-      - 'bundle/server-connect-activation-recover.service'
-      - 'bundle/server-connect-activation-recover.timer'
-      - 'bundle/server-connect-native-tun.service'
-      - 'bundle/server-connect-smart-health.service'
-      - 'bundle/server-connect-smart-health.timer'
-      - 'scripts/bootstrap-online.sh'
-      - 'scripts/package.sh'
-      - 'scripts/release-auth.py'
-      - 'scripts/qa/**'
-      - 'cmd/server-connect/**'
-      - 'internal/sc/**'
-      - 'go.mod'
-      - 'go.sum'
   workflow_dispatch:
 
 permissions:
@@ -34,17 +17,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    # Use the exact merge parents and the BASE revision's selector. A PR
+    # cannot redefine the trusted privileged workflow's admission/selection.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    outputs:
+      installed: ${{ steps.select.outputs.installed }}
+    steps:
+      - name: Checkout exact permitted candidate without retained credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select installed QA using trusted base policy
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ $EVENT == workflow_dispatch ]]; then
+            [[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]]
+            echo 'installed=true' >> "$GITHUB_OUTPUT"
+          else
+            [[ $(git rev-parse HEAD^1) == "$EXPECTED_BASE" ]]
+            [[ $(git rev-parse HEAD^2) == "$EXPECTED_HEAD" ]]
+            git show "$EXPECTED_BASE:scripts/qa/ci-scope.py" > "$RUNNER_TEMP/sc-ci-scope.py"
+            python3 -I -B "$RUNNER_TEMP/sc-ci-scope.py" --base "$EXPECTED_BASE" >> "$GITHUB_OUTPUT"
+          fi
+
   debian-systemd-lifecycle:
+    needs: scope
     name: debian${{ matrix.debian }}-systemd-lifecycle
     # Admission comes from trusted default-branch YAML, NOT PR-modifiable YAML.
     # A same-name fork or forged PR title is insufficient: require repository
     # identity AND name. Dispatch requires repository Actions write permission
     # and references a branch/tag in this repository.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      needs.scope.outputs.installed == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request_target' &&
       github.event.pull_request.head.repo.id == github.event.repository.id &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+      github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     # Debian 13 completed signed offline install/verify/uninstall and legacy
     # lifecycle checks but exceeded the old 25-minute ceiling during the
@@ -107,9 +129,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/qa/test-installed-workflow-policy.py
-          python3 scripts/qa/test-package-targets.py
           python3 -I -B scripts/qa/test-installed-release-provenance.py
-          sh -n scripts/qa/host-bundle-target-refusal.sh
           sh -n scripts/qa/host-qa-assertions.sh
           sh -n scripts/qa/host-coexistence.sh
           sh -n scripts/qa/host-proxy-only.sh
@@ -124,16 +144,7 @@ jobs:
           bash -n scripts/qa/test-host-qa-assertions.sh
           bash -n scripts/qa/test-host-coexistence.sh
           bash -n scripts/qa/test-installed-host.sh
-          bash -n scripts/qa/test-real-rollback-failure.sh
-          bash -n scripts/qa/test-activation-boot-qa.sh
-          python3 - <<'PYQA'
-          import ast
-          from pathlib import Path
-          ast.parse(Path('scripts/qa/activation-boot-guard.py').read_text())
-          PYQA
-          PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-activation-boot-guard.py
           bash -n scripts/qa/test-host-apt-only.sh
-          bash scripts/qa/test-host-apt-only.sh
           bash scripts/qa/test-host-qa-assertions.sh
           bash scripts/qa/test-host-coexistence.sh
 

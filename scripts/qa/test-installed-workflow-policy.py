@@ -6,7 +6,6 @@ but do not replace, GitHub's trusted-default-branch event handling.
 """
 from __future__ import annotations
 
-from fnmatch import fnmatchcase
 from pathlib import Path
 import re
 
@@ -26,67 +25,49 @@ def require(condition: bool, explanation: str) -> None:
 require(source.count("\non:\n") == 1, "missing/ambiguous event section")
 events = source.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
 require("  pull_request:\n" not in events, "PR-modifiable workflow trigger")
-require("  pull_request_target:\n    paths:\n" in events, "trusted-base trigger missing")
+require("  pull_request_target:\n" in events, "trusted-base trigger missing")
 require("  workflow_dispatch:\n" in events, "trusted manual candidate path missing")
-paths_section = events.split("  pull_request_target:\n    paths:\n", 1)[1].split(
-    "  workflow_dispatch:\n", 1
-)[0]
-path_lines = [line for line in paths_section.splitlines() if line.strip()]
-require(all(re.fullmatch(r"      - '[^']+'", line) for line in path_lines),
-        "unrecognized path-filter syntax")
-patterns = [line[9:-1] for line in path_lines]
-require("bundle/server-connect.service" in patterns, "service-unit-only change ignored")
-require("bundle/server-connect-activation-recover.service" in patterns, "independent guard service-only change ignored")
-require("bundle/server-connect-activation-recover.timer" in patterns, "independent guard timer-only change ignored")
-require("bundle/server-connect-native-tun.service" in patterns, "Native Core unit-only change ignored")
-require("bundle/server-connect-smart-tun.service" not in patterns, "retired v4 Core unit must not trigger Native installed QA")
-require("bundle/server-connect-smart-health.service" in patterns, "health execution service-only change ignored")
-require("bundle/server-connect-smart-health.timer" in patterns, "health scheduler timer-only change ignored")
-require(".github/workflows/installed-host-qa.yml" in patterns, "policy changes ignored")
+require("paths:" not in events, "truncated event path list can miss runtime changes")
 
-for candidate, expected in (
-    ("bundle/server-connect.service", True),
-    ("bundle/server-connect-activation-recover.service", True),
-    ("bundle/server-connect-activation-recover.timer", True),
-    ("bundle/server-connect-native-tun.service", True),
-    ("bundle/server-connect-smart-tun.service", False),
-    ("bundle/server-connect-smart-health.service", True),
-    ("bundle/server-connect-smart-health.timer", True),
-    ("scripts/qa/host-proxy-only.sh", True),
-    (".github/workflows/installed-host-qa.yml", True),
-    ("docs/general-overview.md", False),
-    ("README.md", False),
-):
-    selected = any(fnmatchcase(candidate, path) for path in patterns)
-    require(selected is expected, f"incorrect selection for {candidate}")
-
-
-# Require exact fail-closed base-owned admission expression; a changed
-# expression must be reviewed together with an updated security test.
+# Both jobs must be admitted by the base-owned policy; only the second
+# runs installed tests, after successful exact-diff selection.
 jobs = source.split("\njobs:\n", 1)
 require(len(jobs) == 2, "missing/ambiguous job section")
 job_names = re.findall(r"^  ([a-zA-Z0-9_-]+):$", jobs[1], re.MULTILINE)
-require(job_names == ["debian-systemd-lifecycle"],
-        "an additional privileged job needs its own reviewed admission")
-require(source.count("    if: >-\n") == 1,
-        "missing/duplicate trusted job admission")
-admission_part = source.split("    if: >-\n", 1)
-require(len(admission_part) == 2, "missing/duplicate trusted job admission")
-admission = " ".join(admission_part[1].split("    runs-on:", 1)[0].split())
+require(job_names == ["scope", "debian-systemd-lifecycle"],
+        "an additional job needs its own reviewed admission")
+require(source.count("    if: >-\n") == 2, "missing/duplicate trusted job admission")
+scope_job, installed_job = jobs[1].split("  debian-systemd-lifecycle:\n", 1)
 expected_admission = (
     "github.event_name == 'workflow_dispatch' || "
     "(github.event_name == 'pull_request_target' && "
     "github.event.pull_request.head.repo.id == github.event.repository.id && "
     "github.event.pull_request.head.repo.full_name == github.repository)"
 )
-require(admission == expected_admission, "unreviewed job admission semantics")
-require("        debian: ['13', '12']\n" in source,
+def admission(job):
+    return " ".join(job.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0].split())
+
+require(admission(scope_job) == expected_admission, "unreviewed selector admission")
+require(admission(installed_job) == (
+    "needs.scope.outputs.installed == 'true' && (" + expected_admission + ")"
+), "unreviewed installed job admission")
+require("    needs: scope\n" in installed_job, "installed job bypasses selector")
+require('git show "$EXPECTED_BASE:scripts/qa/ci-scope.py"' in scope_job,
+        "selector must come from the trusted base")
+require('python3 -I -B "$RUNNER_TEMP/sc-ci-scope.py" --base "$EXPECTED_BASE"' in scope_job,
+        "trusted selector not isolated from candidate imports")
+require('[[ $(git rev-parse HEAD^1) == "$EXPECTED_BASE" ]]' in scope_job and
+        '[[ $(git rev-parse HEAD^2) == "$EXPECTED_HEAD" ]]' in scope_job,
+        "selector does not verify exact event parents")
+require('[[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]]' in scope_job,
+        "selector does not verify manual identity")
+require("        debian: ['13', '12']\n" in installed_job,
         "supported installed targets changed without reviewed coverage")
-require("      fail-fast: false\n" in source,
+require("      fail-fast: false\n" in installed_job,
         "one target failure must not cancel the other target's evidence")
-require("      SC_QA_DEBIAN_VERSION: ${{ matrix.debian }}\n" in source,
+require("      SC_QA_DEBIAN_VERSION: ${{ matrix.debian }}\n" in installed_job,
         "matrix target is not bound to the shared installed harness")
-require('"debian-${SC_QA_DEBIAN_VERSION}-amd64"' in source,
+require('"debian-${SC_QA_DEBIAN_VERSION}-amd64"' in installed_job,
         "target-specific bundle construction missing")
 
 # Exercise the policy's two intended branches (with exact expression above):
@@ -144,7 +125,7 @@ handoff_gate = (
     "        if: ${{ success() && github.event_name == 'workflow_dispatch' "
     "&& matrix.debian == '12' }}\n"
 )
-steps = re.split(r"(?m)^      - name: ", source)[1:]
+steps = re.split(r"(?m)^      - name: ", installed_job)[1:]
 upload_steps = [step for step in steps if "uses: actions/upload-artifact@" in step]
 require(len(upload_steps) == 1, "missing/additional artifact upload step")
 upload = upload_steps[0]
@@ -182,8 +163,7 @@ require(len(archive_inputs) == 2 and archive_inputs[0].splitlines() == [
 
 print("INSTALLED_HOST_WORKFLOW_POLICY=PASS")
 print("TRUSTED_BASE_ADMISSION_CASES=PASS")
-print("SERVICE_UNIT_ONLY_TRIGGER_SELECTION=PASS")
-print("UNRELATED_DOCS_ONLY_TRIGGER_EXCLUDED=PASS")
+print("TRUSTED_EXACT_DIFF_SELECTION=PASS")
 print("EXACT_CANDIDATE_IDENTITY_POLICY=PASS")
 print("EXPLICIT_DEBIAN12_DEBIAN13_INSTALLED_MATRIX=PASS")
 print("DEBIAN12_QA_METADATA_ONLY_ARTIFACT_POLICY=PASS")
