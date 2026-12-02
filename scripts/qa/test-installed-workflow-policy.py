@@ -54,7 +54,7 @@ require(admission(installed_job) == (
 require("    needs: scope\n" in installed_job, "installed job bypasses selector")
 require('git show "$EXPECTED_BASE:scripts/qa/ci-scope.py"' in scope_job,
         "selector must come from the trusted base")
-require('python3 -I -B "$RUNNER_TEMP/sc-ci-scope.py" --base "$EXPECTED_BASE"' in scope_job,
+require('python3 -I -B "$RUNNER_TEMP/sc-ci-scope.py" --base "$EXPECTED_BASE" --policy-revision "$EXPECTED_BASE"' in scope_job,
         "trusted selector not isolated from candidate imports")
 require('[[ $(git rev-parse HEAD^1) == "$EXPECTED_BASE" ]]' in scope_job and
         '[[ $(git rev-parse HEAD^2) == "$EXPECTED_HEAD" ]]' in scope_job,

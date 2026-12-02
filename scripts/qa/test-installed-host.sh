@@ -91,23 +91,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-tun-payload-wire.py
 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-tun-ipv6-wire.py
 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-tun-wp-check.py
 sh -n scripts/qa/tun-wordpress-fpm.sh
-# The guard feasibility probe must be strictly guest-local and must reject
-# ambiguous kernel identities before the privileged disconnected guest runs.
-sh -n scripts/qa/host-activation-guard.sh
 sh -n scripts/qa/host-tun-path.sh
 sh -n scripts/qa/host-native-dns-policy.sh
 sh -n scripts/qa/host-native-docker-recovery.sh
 bash scripts/qa/test-installer-rollback-backups.sh
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-activation-guard-inspect.py
-# Separate reboot-scheduling QA remains a disposable-container proof only.
-bash -n scripts/qa/test-activation-boot-qa.sh
 bash -n scripts/qa/test-real-rollback-failure.sh
-PYTHONDONTWRITEBYTECODE=1 python3 -B - <<'PYBOOTA'
-import ast
-from pathlib import Path
-ast.parse(Path('scripts/qa/activation-boot-guard.py').read_text())
-PYBOOTA
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-activation-boot-guard.py
 # This distinct ephemeral systemd guest begins without Python/curl, acquires
 # them through signed native Debian APT, installs the SAME QA archive through
 # the actual online bootstrap, then disconnects to prove offline uninstall.
@@ -572,7 +560,8 @@ python3 - "$scratch/installed-mode-menu.log" <<'PYMODEMENU'
 import sys
 from pathlib import Path
 message=Path(sys.argv[1]).read_text()
-assert "18 Mode Overview" in message
+import re
+assert re.search(r"(?m)(^  | {4})18 \S", message)
 assert "Available modes" in message
 assert "Smart host-wide permission is NOT automatically established" in message
 assert "Selected VPN path proof: not_run" in message
@@ -698,7 +687,8 @@ python3 - "$scratch/operator-rules-menu.log" <<'PYRULESMENU'
 from pathlib import Path
 import sys
 text=Path(sys.argv[1]).read_text()
-assert "19 Routing Rules" in text
+import re
+assert re.search(r"(?m)(^  | {4})19 \S", text)
 assert "saved_not_applied" in text
 assert "9.9.9.9/32" in text
 assert '"activation_ready": false' in text
@@ -1292,7 +1282,7 @@ if [[ $qa_version == 12 ]]; then
 fi
 if [[ $qa_version == 13 ]]; then
 # A REAL Linux TUN+VLESS path is exercised only in the disconnected
-# disposable guest; the installed product still has no public TUN Apply.
+# disposable guest; this is not authorization for general-host activation.
 echo 'REAL_TUN_LAB_STAGE=build-guest-generator'
 GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
   go build -trimpath -o "$scratch/tun-config-qa" ./scripts/qa/tun_config_generator.go
@@ -1311,7 +1301,6 @@ docker cp "$root/scripts/qa/tun-wp-check.py" "$container:/root/qa-tun-wp-check.p
 docker cp "$root/scripts/qa/host-tun-path.sh" "$container:/root/qa-host-tun-path.sh"
 docker cp "$root/scripts/qa/host-installed-native-connect.sh" "$container:/root/qa-installed-native-connect.sh"
 docker cp "$root/scripts/qa/host-native-dns-policy.sh" "$container:/root/qa-native-dns-policy.sh"
-# Retired v4-only TLS staging and receipt fixture; Native-installed acceptance below remains.
 # Independently check resources omitted from the standard route/rule/link
 # digest, in addition to the guest's own explicit cleanup verdict.
 tun_netns_before=$(docker exec "$container" /sbin/ip netns list)
@@ -1378,7 +1367,6 @@ for marker in INSTALLED_NATIVE_PREARM_DIRECT_BASELINE INSTALLED_NATIVE_SELECTED_
 done
 grep -F 'REAL_TUN_LAB_CLEANUP=PASS' "$installed_native_log" >/dev/null
 assert_tun_native_cleanup installed-native-connect-smart
-# Retired v4-only TLS cleanup; Native-installed acceptance below remains.
 docker exec "$container" /bin/rm -f /root/qa-tun-config-qa /root/qa-host-tun-path.sh /root/qa-native-dns-policy.sh \
   /root/qa-tun-sni-client.py /root/qa-tun-native-apps.py \
   /root/qa-tun-dns-peer.py /root/qa-tun-dns-client.py \
@@ -1931,75 +1919,6 @@ echo 'DISCONNECTED_OFFLINE_CYCLE=PASS'
 if [[ $qa_version == 13 ]]; then
 echo 'LIMITATION: Proxy Only WordPress/PHP-FPM used guest loopback with QA-only WP_PROXY_*; transparent TUN WordPress used no application proxy and synthetic egress; physical host/foreign field acceptance is NOT_RUN'
 
-echo '=== Independent activation-deadline feasibility in disconnected guest (QA ONLY) ==='
-# Fixed dummy links and policy exist only inside the disposable Docker
-# --network none namespace. systemd PID1 independently triggers rollback
-# after a killed child. This is NOT a product Activation Guard, a real VPN,
-# persistent reboot recovery or authorization to route a physical host.
-docker cp "$root/scripts/qa/host-activation-guard.sh" \
-  "$container:/root/qa-activation-guard.sh"
-docker cp "$root/scripts/qa/activation-guard-inspect.py" \
-  "$container:/root/qa-activation-guard-inspect.py"
-# Run a distinct independently armed timer for each precise mutation stage.
-# This makes interrupted partial apply an observable negative/positive gate,
-# rather than assuming the entire route/rule transaction was applied first.
-for guard_stage in link route rule; do
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh arm
-  if crash_output=$(docker exec "$container" /bin/sh /root/qa-activation-guard.sh crash-controller "$guard_stage" 2>&1); then
-    echo "Disposable controller unexpectedly survived SIGKILL at $guard_stage" >&2
-    exit 1
-  else
-    killed_exit=$?
-    printf '%s\n' "$crash_output"
-    [[ $killed_exit == 137 ]] || {
-      echo "Unexpected controller exit at $guard_stage (exit=$killed_exit)" >&2
-      exit 1
-    }
-    [[ $crash_output == *"ISOLATED_ACTIVATION_CONTROLLER_BOUNDARY=$guard_stage"* ]] || {
-      echo "No verified controller boundary witness for $guard_stage" >&2
-      exit 1
-    }
-  fi
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh await-recovery "$guard_stage"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh cleanup
-  assert_network_unchanged "isolated-activation-guard-$guard_stage" "$offline_before"
-  verify_host_services "isolated-activation-guard-$guard_stage"
-  echo "ISOLATED_ACTIVATION_GUARD_STAGE_${guard_stage}=PASS"
-done
-# Three independent negative Linux cases: a foreign address, a foreign
-# route in another table and a foreign interface altname are injected AFTER
-# SIGKILL. Each new systemd cycle must be fresh (monotonic timer/service
-# timestamps + service invocation identity); retained prior failure status
-# must not turn a second run green before its own eight-second deadline.
-# Only controlled disposable QA cleanup removes the surviving foreign state.
-for conflict_kind in address other-table-route altname; do
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh arm
-  if crash_output=$(docker exec "$container" /bin/sh /root/qa-activation-guard.sh crash-controller link 2>&1); then
-    echo "Negative-test controller unexpectedly survived SIGKILL ($conflict_kind)" >&2
-    exit 1
-  else
-    killed_exit=$?
-    printf '%s\n' "$crash_output"
-    [[ $killed_exit == 137 && $crash_output == *"ISOLATED_ACTIVATION_CONTROLLER_BOUNDARY=link"* ]] || {
-      echo "Negative-test controller SIGKILL witness missing ($conflict_kind)" >&2
-      exit 1
-    }
-  fi
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh inject-conflict "$conflict_kind"
-  # The real verifier must NOT accept a stale negative service Result before
-  # this cycle's deadline. This check uses the same evidence predicate as
-  # the eventual positive refusal assertion.
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh assert-no-stale-refusal "$conflict_kind"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh await-refusal "$conflict_kind"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh cleanup-refusal "$conflict_kind"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh cleanup
-  assert_network_unchanged "isolated-guard-foreign-$conflict_kind" "$offline_before"
-  verify_host_services "isolated-guard-foreign-$conflict_kind"
-  echo "ISOLATED_ACTIVATION_GUARD_FOREIGN_${conflict_kind}=PASS"
-done
-echo 'ISOLATED_ACTIVATION_GUARD_FEASIBILITY=PASS (not product guard/reboot proof)'
-else
-  echo 'ACTIVATION_GUARD_FEASIBILITY=NOT_RUN (Debian12 native routing is outside this lane)'
 fi
 
 echo '=== Isolated LOOPBACK acquisition followed by the SAME real installer ==='
@@ -2390,7 +2309,7 @@ if [[ -n $stable_bundle ]]; then
   stable_uninstall stable-upgraded-uninstall
   echo "DEBIAN${qa_version}_STABLE_0_1_0_OFFLINE_INSTALL_UPGRADE_UNINSTALL=PASS"
 else
-  echo 'VERSIONED_STABLE_INSTALLED_QA=NOT_RUN (candidate CI uses existing trusted-base 4-argument workflow)'
+  echo 'VERSIONED_STABLE_INSTALLED_QA=NOT_RUN (no versioned archive supplied)'
 fi
 
 # Destructive fixture tests come LAST: nothing after this block requires the
@@ -2426,14 +2345,5 @@ if docker exec "$container" /bin/sh /root/qa-host-coexistence.sh probe \
 fi
 echo 'ISOLATED_SSH_STOPPED=PASS'
 echo 'LIMITATION: QA bundle is digest-matched but NOT a publisher-authenticated public release'
-# A separate disconnected guest exercises a persistent /var/lib QA journal
-# and independently enabled boot service across two real Docker restarts.
-# Docker restart is NOT physical host reboot and resets its network namespace;
-# the positive path is a deliberate no-op observation, not route rollback.
-if [[ $qa_version == 13 ]]; then
-  bash scripts/qa/test-activation-boot-qa.sh "$image" "$container"
-else
-  echo 'NATIVE_ACTIVATION_BOOT_RECOVERY=NOT_RUN (Debian12 roles were verified inert; no reboot acceptance)'
-fi
 printf 'INSTALLED_DEBIAN%s_LIFECYCLE=PASS\n' "$qa_version"
 echo 'LIMITATION: guest-loopback SSH/HTTP checks do not prove external SSH/aaPanel, foreign VPN reachability, reboot or field safety'

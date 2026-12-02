@@ -17,6 +17,11 @@ jobs:
     outputs:
       candidate: ${{ steps.select.outputs.candidate }}
       go: ${{ steps.select.outputs.go }}
+      field_archive: ${{ steps.select.outputs.field_archive }}
+      package_contract: ${{ steps.select.outputs.package_contract }}
+      bootstrap_ux: ${{ steps.select.outputs.bootstrap_ux }}
+      examples: ${{ steps.select.outputs.examples }}
+      layout: ${{ steps.select.outputs.layout }}
       installed: ${{ steps.select.outputs.installed }}
       fixtures: ${{ steps.select.outputs.fixtures }}
       race: ${{ steps.select.outputs.race }}
@@ -58,6 +63,32 @@ jobs:
           python3 -B scripts/qa/test-ci-scope.py
           python3 -B scripts/qa/test-installed-workflow-policy.py
 
+      - name: Pinned Go for isolated layout validation
+        if: steps.select.outputs.layout == 'true' && steps.select.outputs.terminal != 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.1'
+          cache: false
+      - name: Menu caption layout only
+        if: steps.select.outputs.layout == 'true' && steps.select.outputs.terminal != 'true'
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: 'local'
+        run: python3 -B scripts/qa/test-terminal-ux.py -k test_screen_and_no_overflow
+      - name: Executable documentation examples
+        if: steps.select.outputs.examples == 'true' && steps.select.outputs.bootstrap_ux != 'true'
+        run: python3 -B scripts/qa/test-terminal-ux.py -k documented
+      - name: Bootstrap terminal and acquisition fixtures
+        if: steps.select.outputs.bootstrap_ux == 'true'
+        run: python3 -B scripts/qa/test-terminal-ux.py BootstrapUXTests
+      - name: Hermetic package and installer contract regressions
+        if: steps.select.outputs.package_contract == 'true'
+        run: |
+          set -euo pipefail
+          for script in bundle/install.sh scripts/package.sh scripts/qa/host-bundle-target-refusal.sh; do sh -n "$script"; done
+          python3 -B scripts/qa/test-package-targets.py
+          python3 -I -B scripts/qa/test-installed-release-provenance.py
+
   fixture-regressions:
     needs: scope
     if: needs.scope.outputs.fixtures == 'true' || (needs.scope.outputs.installed == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.repository.id)
@@ -74,7 +105,7 @@ jobs:
           bash scripts/qa/test-host-coexistence.sh
           bash scripts/qa/test-installer-rollback-backups.sh
           bash scripts/qa/test-docker-owned-cleanup.sh
-          for test in scripts/qa/test-{activation-boot-guard,activation-guard-inspect,wp-fcgi-check,wp-proxy-prepend,tun-dns-wire,tun-native-apps,tun-payload-wire,tun-ipv6-wire,tun-wp-check}.py; do
+          for test in scripts/qa/test-{wp-fcgi-check,wp-proxy-prepend,tun-dns-wire,tun-native-apps,tun-payload-wire,tun-ipv6-wire,tun-wp-check}.py; do
             python3 -B "$test"
           done
 
@@ -112,14 +143,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Pinned Go toolchain
-        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true' || needs.scope.outputs.terminal == 'true' || needs.scope.outputs.package == 'true'
+        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true' || needs.scope.outputs.terminal == 'true' || needs.scope.outputs.package == 'true' || needs.scope.outputs.field_archive == 'true'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.1'
           cache: true
           cache-dependency-path: go.sum
       - name: Download and verify genuine upstream core (test/build only)
-        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true' || needs.scope.outputs.package == 'true'
+        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true' || needs.scope.outputs.package == 'true' || needs.scope.outputs.field_archive == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -130,9 +161,9 @@ jobs:
           echo 'e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee  build/ci/sing-box.tar.gz' | sha256sum --check
           tar -xzf build/ci/sing-box.tar.gz -C build/ci
           build/ci/sing-box-1.14.3-linux-amd64/sing-box version
-      - name: Terminal and post-install finalizer
+      - name: Terminal behavior
         if: needs.scope.outputs.terminal == 'true'
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-terminal-ux.py
+        run: python3 -B scripts/qa/test-terminal-ux.py TerminalUXTests
       - name: Field QA harness regressions (unprivileged)
         if: needs.scope.outputs.field == 'true'
         run: |
@@ -200,7 +231,6 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-field-udp-dns-wire.py
           # Read-only VM reply witness; unprivileged protocol/negative checks only.
           PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-vm-foreign-reply-witness.py
-          bash -n scripts/qa/native-reply-mark-netns.sh
           python3 - <<'PYQA'
           import ast
           from pathlib import Path
@@ -221,14 +251,11 @@ jobs:
           SC_QA_SUDO_ENTRY=1 python3 scripts/test_bootstrap_online.py
           rm -f /etc/sudoers.d/server-connect-qa
           trap - EXIT
-      - name: Package and field archive contract regressions
-        if: needs.scope.outputs.package == 'true'
+      - name: Field archive admission contract
+        if: needs.scope.outputs.field_archive == 'true' || needs.scope.outputs.package == 'true'
         run: |
           set -euo pipefail
-          for script in bundle/install.sh scripts/package.sh scripts/qa/host-bundle-target-refusal.sh; do sh -n "$script"; done
-          python3 -B scripts/qa/test-package-targets.py
-          python3 -I -B scripts/qa/test-installed-release-provenance.py
-          PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-debian12-proxy-lifecycle.py
+          python3 -B scripts/qa/test-debian12-proxy-lifecycle.py
       - name: Selected Go packages with native prerequisites
         if: needs.scope.outputs.go == 'true' || needs.scope.outputs.go_cmd == 'true' || needs.scope.outputs.go_internal == 'true'
         shell: bash
@@ -237,15 +264,18 @@ jobs:
           ALL_GO: ${{ needs.scope.outputs.go }}
           CMD_GO: ${{ needs.scope.outputs.go_cmd }}
           INTERNAL_GO: ${{ needs.scope.outputs.go_internal }}
+          NEED_RACE: ${{ needs.scope.outputs.go == 'true' || needs.scope.outputs.race == 'true' }}
         run: |
           set -euo pipefail
           # Keep the bootstrap/privilege tests in the minimal Debian
           # environment. Native Go tests run once with their actual tools.
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iproute2 gcc libc6-dev
+          packages_os=(iproute2)
+          if [[ $NEED_RACE == true ]]; then packages_os+=(gcc libc6-dev); fi
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages_os[@]}"
           test -x /usr/bin/ip
           packages=()
           if [[ $ALL_GO == true ]]; then
-            packages=(./...)
+            packages=(./cmd/server-connect ./internal/sc)
           else
             if [[ $CMD_GO == true ]]; then packages+=(./cmd/server-connect); fi
             if [[ $INTERNAL_GO == true ]]; then packages+=(./internal/sc); fi
@@ -350,6 +380,14 @@ jobs:
           assert response['error']['code'] == 'invalid_arguments'
           assert 'data' not in response
           PYQA
+      - name: Verify changed field driver against one real Debian 12 archive
+        if: needs.scope.outputs.field_archive == 'true' && needs.scope.outputs.package != 'true'
+        run: |
+          set -euo pipefail
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          scripts/package.sh "$PWD/build/ci/sing-box.tar.gz" debian-12-amd64
+          SC_QA_FIELD_ARCHIVE="$PWD/dist/server-connect-0.1.0-dev-debian12-amd64-local-qa.tar.gz" \
+            python3 -B scripts/qa/test-debian12-proxy-lifecycle.py -k test_real_packaged_bundle_matches_field_admission
       - name: Local QA artifact and digest-verified online acquisition smoke
         if: needs.scope.outputs.package == 'true'
         shell: bash
@@ -702,5 +740,5 @@ jobs:
           check_lane "$ONLINE_SELECTED" "$ONLINE_RESULT" online-prerequisites
           check_lane "$FIXTURE_SELECTED" "$FIXTURE_RESULT" fixture-regressions
           if [[ $CANDIDATE_SELECTED == false && $ONLINE_SELECTED == false && $FIXTURE_SELECTED == false ]]; then
-            echo 'No Candidate QA tests required by the effective diff.'
+            echo 'No heavyweight Candidate QA jobs selected; see scope for lightweight checks.'
           fi

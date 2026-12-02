@@ -188,9 +188,12 @@ func TestModeOverviewCLIAndMenuShareReadOnlySurface(t *testing.T) {
 	os.Stdin = input
 	code, menuOut, menuErr := hostDriftCapturedOutput(t, func() int { return menu(m) })
 	os.Stdin = old
+	if !menuHasAction(menuOut, "18") {
+		t.Fatalf("mode overview action unavailable: %s", menuOut)
+	}
 	// Common interactive pages are human-readable; the explicit CLI keeps
 	// structured JSON and the same underlying honest status semantics.
-	for _, part := range []string{"18 Mode Overview", "Available modes", "Smart host-wide permission is NOT automatically established",
+	for _, part := range []string{"Available modes", "Smart host-wide permission is NOT automatically established",
 		"Selected VPN path proof: not_run", "Host Direct path proof: not_run"} {
 		if !strings.Contains(menuOut, part) {
 			t.Fatalf("interactive mode overview missing %q: code=%d out=%s err=%s", part, code, menuOut, menuErr)

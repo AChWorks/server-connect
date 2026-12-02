@@ -72,7 +72,7 @@ go test ./internal/sc        # runtime package changes
 go run ./cmd/server-connect help
 ```
 
-Run only the affected checks; Markdown-only changes need no product tests. For shared runtime changes or explicit full qualification, use `go test ./...` and the applicable [CI lanes](docs/ACCEPTANCE.md#change-scoped-ci).
+Run only the affected checks; documentation prose and proven nonfunctional source changes need no product tests. For shared runtime changes or explicit full qualification, use `go test ./...` and the applicable [CI lanes](docs/ACCEPTANCE.md#change-scoped-ci).
 
 Default source builds report `0.1.0-dev`; a clean, immutable versioned `0.1.0` release-candidate build embeds the version shown in its manifest, checksum identity and CLI. Never publish a local QA artifact as Stable. Exact installed-host/TUN/SSH and negative-path procedures are in [Acceptance](docs/ACCEPTANCE.md) and `scripts/qa/`. Run privileged network experiments only on explicitly authorized recoverable targets, not customer servers.
 
