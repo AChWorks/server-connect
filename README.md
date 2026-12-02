@@ -10,9 +10,9 @@ Server Connect manages **outbound** connectivity on Linux servers using a single
 | --- | --- | --- |
 | **Direct** | Original host networking without Server Connect-owned VPN routing or blocking rules | Implemented; installed-host QA |
 | **Proxy Only** | Explicit local HTTP/SOCKS proxy for supported applications; no transparent host-wide routing | Implemented; installed-host QA |
-| **Smart Routing** | Independently guarded TUN: Iranian/private/protected destinations Direct; other public destinations via the selected VPN, subject to operator rules | Implemented; source-bound Debian 12/13 guest and authorized nonproduction selected IPv4/VLESS field evidence; no blanket provider/IPv6 guarantee |
+| **Smart Routing** | Independently guarded TUN: Iranian/private/protected destinations Direct; other public destinations via the selected VPN, subject to operator rules | Implemented; source-bound guest (current Debian 13 QA; historical Debian 12) and authorized nonproduction selected IPv4/VLESS field evidence; no blanket provider/IPv6 guarantee |
 
-First Stable targets **Debian 12 and Debian 13, amd64**, with systemd and usable TUN/nftables. Other distributions, architectures and untested real provider paths are **not advertised as supported**. Public selected IPv6 positive field-path evidence is incomplete; live REALITY testing remains Owner-deferred. No claim about country classification is proof of real physical routing or provider reachability.
+First Stable targets **Debian 12 and Debian 13, amd64**, with systemd and usable TUN/nftables. Current installed-host CI qualifies Debian 13; prior Debian 12 evidence remains source-bound. Other distributions, architectures and untested real provider paths are **not advertised as supported**. Public selected IPv6 positive field-path evidence is incomplete; live REALITY testing remains Owner-deferred. No claim about country classification is proof of real physical routing or provider reachability.
 
 ### Iran traffic policy
 
@@ -67,10 +67,12 @@ There is **one installer** and a target-specific, SHA256-verified archive contai
 ## Development and evidence
 
 ```sh
-go test ./...
-go vet ./...
+go test ./cmd/server-connect # CLI changes
+go test ./internal/sc        # runtime package changes
 go run ./cmd/server-connect help
 ```
+
+Run only the affected checks; documentation prose and proven nonfunctional source changes need no product tests. For shared runtime changes or explicit full qualification, use `go test ./...` and the applicable [CI lanes](docs/ACCEPTANCE.md#change-scoped-ci).
 
 Default source builds report `0.1.0-dev`; a clean, immutable versioned `0.1.0` release-candidate build embeds the version shown in its manifest, checksum identity and CLI. Never publish a local QA artifact as Stable. Exact installed-host/TUN/SSH and negative-path procedures are in [Acceptance](docs/ACCEPTANCE.md) and `scripts/qa/`. Run privileged network experiments only on explicitly authorized recoverable targets, not customer servers.
 

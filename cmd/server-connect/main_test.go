@@ -435,8 +435,8 @@ func TestDistinctMenuOptionsAfterPathDiagnosticIntegration(t *testing.T) {
 	}
 	if code != 0 || !strings.Contains(string(raw), "HTTP(S) target (blank to finish, or cancel):") ||
 		!strings.Contains(string(raw), "Unknown option.") ||
-		!strings.Contains(string(raw), "11 Path Diagnostics") ||
-		strings.Contains(string(raw), "12 Selective Plan") {
+		!menuHasAction(string(raw), "11") ||
+		menuHasAction(string(raw), "12") {
 		t.Fatalf("path diagnostics/retired option 12 reconciliation failed: exit=%d", code)
 	}
 	if _, err := os.Stat(manager.Dir); !os.IsNotExist(err) {
@@ -592,9 +592,9 @@ func TestUnderlayTCPMenu13PreservesExistingOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code != 0 ||
-		!strings.Contains(string(raw), "11 Path Diagnostics") ||
-		strings.Contains(string(raw), "12 Selective Plan") ||
-		!strings.Contains(string(raw), "13 Underlay TCP") ||
+		!menuHasAction(string(raw), "11") ||
+		menuHasAction(string(raw), "12") ||
+		!menuHasAction(string(raw), "13") ||
 		!strings.Contains(string(raw), "Literal TCP endpoint IP (no DNS):") ||
 		!strings.Contains(string(raw), "Endpoint TCP port:") {
 		t.Fatalf("distinct option 13 not wired: code=%d output=%s", code, raw)
@@ -699,10 +699,10 @@ func TestUnderlayDNSMenu14RetainsOtherDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	if exit != 0 ||
-		!strings.Contains(string(content), "11 Path Diagnostics") ||
-		strings.Contains(string(content), "12 Selective Plan") ||
-		!strings.Contains(string(content), "13 Underlay TCP") ||
-		!strings.Contains(string(content), "14 Underlay DNS") ||
+		!menuHasAction(string(content), "11") ||
+		menuHasAction(string(content), "12") ||
+		!menuHasAction(string(content), "13") ||
+		!menuHasAction(string(content), "14") ||
 		!strings.Contains(string(content), "Endpoint DNS hostname:") ||
 		!strings.Contains(string(content), "Pinned endpoint IP:") ||
 		!strings.Contains(string(content), "Explicit resolver IP") {

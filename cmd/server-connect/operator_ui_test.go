@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,18 +17,29 @@ import (
 	"github.com/AChWorks/server-connect/internal/sc"
 )
 
+// Menu action keys are behavioral; ordinary captions can be edited without
+// rewriting functional assertions. Safety warnings retain their own assertions.
+func menuHasAction(output, key string) bool {
+	return regexp.MustCompile("(?m)(^  | {4})" + regexp.QuoteMeta(key) + ` [^ \r\n]`).MatchString(output)
+}
+
 func TestOperatorMenuIsReadOnlyOnFirstUseAndHidesLegacyUntilAdvanced(t *testing.T) {
 	m := sc.New(filepath.Join(t.TempDir(), "not-installed"), "", 0)
 	var out bytes.Buffer
 	p := operatorPresenter{out: &out, width: 42}
 	p.menu(m, false)
 	basic := out.String()
-	for _, want := range []string{"Server Connect", "0.1.0-dev", "State: not inspected", "NOT RELEASE-READY", "18 Modes", "19 Routing Rules", "21 Smart Routing", "22 Guard Status", "a Advanced tools", "0 Exit", "Choice:"} {
+	for _, want := range []string{"Server Connect", "0.1.0-dev", "State: not inspected", "NOT RELEASE-READY", "21 Smart Routing", "22 Guard Status", "Choice:"} {
 		if !strings.Contains(basic, want) {
 			t.Fatalf("missing operator guidance %q in %s", want, basic)
 		}
 	}
-	if strings.Contains(basic, "Selective Plan") || strings.Contains(basic, "Guarded Smart TUN (isolated") {
+	for _, key := range []string{"1", "18", "19", "a", "0", "q"} {
+		if !menuHasAction(basic, key) {
+			t.Fatalf("missing action %s in %s", key, basic)
+		}
+	}
+	if menuHasAction(basic, "12") || strings.Contains(basic, "Selective Plan") || strings.Contains(basic, "Guarded Smart TUN (isolated") {
 		t.Fatal("legacy/QA actions exposed as ordinary operator controls")
 	}
 	if _, err := os.Lstat(m.Dir); !os.IsNotExist(err) {
@@ -36,12 +48,12 @@ func TestOperatorMenuIsReadOnlyOnFirstUseAndHidesLegacyUntilAdvanced(t *testing.
 	out.Reset()
 	p.menu(m, true)
 	advanced := out.String()
-	for _, want := range []string{"Advanced tools", "11 Path Diagnostics"} {
-		if !strings.Contains(advanced, want) {
-			t.Fatalf("advanced tool unavailable: %q", want)
+	for _, key := range []string{"10", "11", "13", "14", "15", "16", "17", "a", "0", "q"} {
+		if !menuHasAction(advanced, key) {
+			t.Fatalf("advanced tool unavailable: %q", key)
 		}
 	}
-	if strings.Contains(advanced, "20 Guarded Smart TUN") {
+	if menuHasAction(advanced, "20") {
 		t.Fatal("obsolete isolated VM trial still appears in the advanced operator menu")
 	}
 	if _, err := os.Lstat(m.Dir); !os.IsNotExist(err) {

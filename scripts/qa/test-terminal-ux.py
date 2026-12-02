@@ -121,7 +121,7 @@ class TerminalUXTests(unittest.TestCase):
                     self.assertLessEqual(len(rows), 23, (width, section, len(rows)))
                     self.assertLessEqual(max((len(row) for row in rows), default=0), width)
                     if section == "advanced":
-                        self.assertIn("Underlay DNS", visible)
+                        self.assertRegex(visible, r"(?m)(^  | {4})14 \S")
                     else:
                         self.assertIn("Connection", visible)
                     self.assertFalse(state.exists(), "drawing a menu created state")

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Disposable disconnected Debian 12/13 systemd guest ONLY.
+# Disposable disconnected Debian 13 systemd guest ONLY.
 # Exercise native installed apt-get via the manager's selected VLESS route.
 # The HTTP APT repository and all cache/source files live inside this guest.
 set -eu

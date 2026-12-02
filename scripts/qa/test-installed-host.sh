@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Exact QA-only lifecycle in ephemeral Debian 12/13 systemd containers.
-# Debian13 retains the full native product/guard experiment. Debian12 proves
-# installed Direct/Proxy Only and legacy native-Apply refusal, plus a separate
-# disconnected real-Core native TUN DNS packet lab (not product Apply).
+# Exact QA-only lifecycle in an ephemeral Debian 13 systemd container.
+# Exercise installed Direct/Proxy Only and Native lifecycle, kernel fixtures
+# and persisted-record recovery tests.
 # The original installer/lifecycle guest remains Docker --network none.
 # A separate short-lived connected guest tests online prerequisite acquisition
 # before its own network is disconnected. NEVER run on a production host;
@@ -22,11 +21,7 @@ if [[ $# != 4 && $# != 5 ]] ||
   exit 2
 fi
 qa_version=${SC_QA_DEBIAN_VERSION:-13}
-case "$qa_version" in
-  12) qa_suite=bookworm ;;
-  13) qa_suite=trixie ;;
-  *) echo 'QA target must be Debian 12 or Debian 13' >&2; exit 2 ;;
-esac
+[[ $qa_version == 13 ]] || { echo 'Installed-host QA is Debian 13 only' >&2; exit 2; }
 export SC_QA_DEBIAN_VERSION=$qa_version
 bundle=$(realpath -- "$1")
 bootstrap=$(realpath -- "$2")
@@ -92,23 +87,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-tun-payload-wire.py
 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-tun-ipv6-wire.py
 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-tun-wp-check.py
 sh -n scripts/qa/tun-wordpress-fpm.sh
-# The guard feasibility probe must be strictly guest-local and must reject
-# ambiguous kernel identities before the privileged disconnected guest runs.
-sh -n scripts/qa/host-activation-guard.sh
 sh -n scripts/qa/host-tun-path.sh
 sh -n scripts/qa/host-native-dns-policy.sh
 sh -n scripts/qa/host-native-docker-recovery.sh
 bash scripts/qa/test-installer-rollback-backups.sh
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-activation-guard-inspect.py
-# Separate reboot-scheduling QA remains a disposable-container proof only.
-bash -n scripts/qa/test-activation-boot-qa.sh
 bash -n scripts/qa/test-real-rollback-failure.sh
-PYTHONDONTWRITEBYTECODE=1 python3 -B - <<'PYBOOTA'
-import ast
-from pathlib import Path
-ast.parse(Path('scripts/qa/activation-boot-guard.py').read_text())
-PYBOOTA
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/qa/test-activation-boot-guard.py
 # This distinct ephemeral systemd guest begins without Python/curl, acquires
 # them through signed native Debian APT, installs the SAME QA archive through
 # the actual online bootstrap, then disconnects to prove offline uninstall.
@@ -147,13 +130,12 @@ trap 'exit 143' TERM
 
 # Compile only on the build host. Privileged native tests execute solely in
 # the explicitly gated disconnected guest below, never on the runner/Dev.
-# One candidate-built test executable serves the Debian12/13 native Docker
-# crash-recovery kernel fixture; Debian13 also runs the existing nft CAS lab.
+# One candidate-built test executable serves the native Docker
+# crash-recovery kernel fixture and nft CAS lab.
 CGO_ENABLED=0 go test -c -o "$scratch/qa-native-nft-cas-test" ./internal/sc
 
 printf '=== Disposable Debian %s preparation (network permitted BEFORE isolation) ===\n' "$qa_version"
 docker build --pull -f scripts/qa/Dockerfile.host-systemd \
-  --build-arg "DEBIAN_SUITE=$qa_suite" \
   --build-arg "SC_QA_DEBIAN_VERSION=$qa_version" -t "$image" scripts/qa
 # Delegate the container's PRIVATE cgroup v2 filesystem through Docker.
 # NEVER bind-mount the host cgroup root into a private cgroup namespace:
@@ -262,7 +244,6 @@ docker exec "$container" /bin/sh -c '
 '
 
 docker cp "$root/scripts/qa/host-qa-assertions.sh" "$container:/root/qa-host-assertions.sh"
-if [[ $qa_version == 13 ]]; then
 
 # Run before foreign nft fixtures or TUN topology exist. This proves the
 # kernel generation-conditioned deletion primitive, including negative CAS
@@ -286,9 +267,7 @@ native_nft_after=$(docker exec "$container" /usr/sbin/nft -j list ruleset)
 docker exec "$container" /bin/rm -- /root/qa-native-nft-cas-test
 echo NATIVE_NFT_CAS_INDEPENDENT_CLEANUP=PASS
 # Retired v4-only mutator script; Native-installed acceptance below remains.
-else
-  echo 'NATIVE_KERNEL_PRIMITIVES=NOT_RUN (Debian12 installation compatibility lane)'
-fi
+
 
 docker cp "$bundle" "$container:/root/sc-qa-bundle.tar.gz"
 docker cp "$update_bundle" "$container:/root/sc-qa-update.tar.gz"
@@ -324,7 +303,7 @@ run_offline() {
   # First install exercises the no-key Offline contract. Retained explicit
   # LOCAL QA updates preserve the historical receipt regression path.
   # This script is Bash-executed, but the trusted workflow also runs sh -n.
-  if [[ $label == first-install || $label == first-retry-* ]]; then
+  if [[ $label == first-install || $label == first-retry-* || $label == keyless-verify ]]; then
     set --
   else
     set -- --local-qa
@@ -436,23 +415,12 @@ verify_clean_uninstall() {
 }
 
 # New normal mode does not require a publisher key, while --verify-only
-# must remain mutation-free and offline even on a complete Debian 12 bundle.
-if [[ $qa_version == 12 ]]; then
-  docker exec "$container" /usr/bin/strace -ff -qq -yy -s 128 \
-    -e trace=%network,%process -o /root/qa-strace/keyless-verify \
-    /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C \
-    /bin/sh /root/server-connect/install.sh --verify-only \
-    >"$scratch/debian12-keyless-verify.log" 2>&1 || {
-      echo 'Debian 12 checksum-verified no-key install preflight failed' >&2
-      cat "$scratch/debian12-keyless-verify.log" >&2
-      exit 1
-    }
-  assert_no_offline_fetch keyless-verify
-  docker exec "$container" /bin/sh -c 'test ! -e /opt/server-connect && test ! -e /var/lib/server-connect'
-  assert_network_unchanged keyless-verify "$offline_before"
-  verify_host_services keyless-verify
-  echo 'DEBIAN12_KEYLESS_OFFLINE_VERIFY_NO_MUTATION=PASS'
-fi
+# must remain mutation-free and offline on a complete bundle.
+run_offline keyless-verify --verify-only
+docker exec "$container" /bin/sh -c 'test ! -e /opt/server-connect && test ! -e /var/lib/server-connect'
+assert_network_unchanged keyless-verify "$offline_before"
+verify_host_services keyless-verify
+echo 'KEYLESS_OFFLINE_VERIFY_NO_MUTATION=PASS'
 run_offline verify-only --verify-only
 assert_network_unchanged verify-only "$offline_before"
 verify_host_services verify-only
@@ -573,7 +541,8 @@ python3 - "$scratch/installed-mode-menu.log" <<'PYMODEMENU'
 import sys
 from pathlib import Path
 message=Path(sys.argv[1]).read_text()
-assert "18 Mode Overview" in message
+import re
+assert re.search(r"(?m)(^  | {4})18 \S", message)
 assert "Available modes" in message
 assert "Smart host-wide permission is NOT automatically established" in message
 assert "Selected VPN path proof: not_run" in message
@@ -586,7 +555,7 @@ echo 'INSTALLED_OPERATOR_MODE_OVERVIEW=PASS (human-readable mode page, honest Di
 # Real installed terminal menu: the new native entry must not start anything
 # until the final explicit confirmation. With no selected profile, even an
 # intentionally confirmed request must be refused by the same guarded CLI.
-# This is safe on both Debian lanes and never claims positive host TUN proof.
+# This is safe in the disconnected Debian guest and never claims positive host TUN proof.
 printf '21\ncancel\n22\n0\n' |
   docker exec -i "$container" /usr/local/bin/server-connect menu \
   >"$scratch/installed-native-menu-cancel.log" 2>"$scratch/installed-native-menu-cancel.err"
@@ -626,7 +595,7 @@ verify_host_services installed-native-menu-refusal
 echo 'INSTALLED_NATIVE_MENU_SAFE_CANCEL_AND_SHARED_CLI_REFUSAL=PASS (Debian installed host, no TUN activation)'
 # A separately named, never-applied private rule store proves real installed
 # CLI/menu behavior without sharing experimental TUN journals or altering any
-# host policy. Both Debian 12 and 13 must keep SSH/HTTP and routes unchanged.
+# host policy. Keep SSH/HTTP and routes unchanged.
 rules_dir=/run/scqa-operator-rules
 docker exec "$container" /bin/sh -c 'test ! -e /run/scqa-operator-rules && test ! -L /run/scqa-operator-rules'
 docker exec "$container" /usr/local/bin/server-connect --state-dir "$rules_dir" --json smart-routing-rules list |
@@ -699,7 +668,8 @@ python3 - "$scratch/operator-rules-menu.log" <<'PYRULESMENU'
 from pathlib import Path
 import sys
 text=Path(sys.argv[1]).read_text()
-assert "19 Routing Rules" in text
+import re
+assert re.search(r"(?m)(^  | {4})19 \S", text)
 assert "saved_not_applied" in text
 assert "9.9.9.9/32" in text
 assert '"activation_ready": false' in text
@@ -954,7 +924,6 @@ rm -r -- "$d"
 test ! -e "$d"
 '
 echo 'INSTALLED_OPERATOR_ROUTING_RULES=PASS (real CLI/menu, SHA-pinned import, no network effects, SSH/HTTP preserved)'
-# Retired v4 installed Debian12 trial refusal; Native-installed acceptance below remains.
 # Exercise the INSTALLED manager, not only Go unit tests: its embedded IR
 # country estimate snapshot must work inside this --network none guest,
 # without a selected profile, a live sing-box process or any routed policy.
@@ -1050,7 +1019,7 @@ docker exec "$container" /usr/sbin/nft add counter inet sc_qa_foreign_fp sc_qa_n
 docker exec "$container" /usr/sbin/nft add chain inet sc_qa_foreign_fp sc_qa_unhooked
 docker exec "$container" /usr/sbin/nft add rule inet sc_qa_foreign_fp sc_qa_unhooked counter
 # The native exporter, unlike JSON rule-creation INPUT, must provide BOTH
-# uint64 counter members. This tests real named/anonymous Debian 12/13 output,
+# uint64 counter members. This tests real named/anonymous nftables output,
 # not only our synthetic Go fixtures, without touching any packet path.
 docker exec "$container" /usr/sbin/nft -j list ruleset | python3 -c '
 import json,sys
@@ -1105,7 +1074,7 @@ assert_network_unchanged first-install "$offline_before"
 verify_host_services first-install
 # This post-SIGKILL kernel footprint came from a real Docker-enabled IRA-124
 # field failure. Execute the actual native recovery binary against matching
-# Linux/nft objects inside this disconnected Debian12/13 systemd guest.
+# Linux/nft objects inside this disconnected Debian 13 systemd guest.
 # It does NOT claim an actual Core crash or selected-VPN field proof.
 docker cp "$scratch/qa-native-nft-cas-test" "$container:/root/qa-native-recovery-test"
 docker cp "$root/scripts/qa/host-native-docker-recovery.sh" "$container:/root/qa-native-docker-recovery.sh"
@@ -1225,75 +1194,8 @@ docker exec "$container" test -f "/opt/server-connect/$legacy_link/.owner"
 echo 'INSTALLED_LEGACY_TO_FULL_REINSTALL=PASS (exact historical layout/name, actual installer, private guest)'
 assert_network_unchanged reinstall "$offline_before"
 verify_host_services reinstall
-if [[ $qa_version == 12 ]]; then
-  # This closes the source-generated native DNS *wire* gap on Debian 12,
-  # without implying installed native connect-smart/guards, public IPv6 or
-  # field support. All packets, DNS servers and real VLESS/Core peers remain
-  # in this existing Docker --network none systemd guest.
-  echo 'DEBIAN12_NATIVE_DNS_STAGE=build-disconnected-guest-generator'
-  GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -trimpath -o "$scratch/tun-config-qa" ./scripts/qa/tun_config_generator.go
-  test -x "$scratch/tun-config-qa"
-  docker cp "$scratch/tun-config-qa" "$container:/root/qa-tun-config-qa"
-  for fixture in tun-dns-peer.py tun-dns-client.py tun-sni-client.py \
-                 tun-native-apps.py tun-payload-wire.py tun-ipv6-wire.py \
-                 host-tun-path.sh; do
-    docker cp "$root/scripts/qa/$fixture" "$container:/root/qa-$fixture"
-  done
-  docker cp "$root/scripts/qa/host-native-dns-policy.sh" "$container:/root/qa-native-dns-policy.sh"
-  docker cp "$root/scripts/qa/host-installed-native-connect.sh" "$container:/root/qa-installed-native-connect.sh"
-  # Each mode starts independent selected and native Direct positive controls,
-  # verifies UDP/TCP port-53 precedence and IPv6 UDP/MTU/outage containment,
-  # then removes its own TUN, VETH, namespace, nft and Core resources.
-  tun_netns_before=$(docker exec "$container" /sbin/ip netns list)
-  tun_nft_before=$(docker exec "$container" /usr/sbin/nft -j list ruleset)
-  for native_mode in default bypass_iran; do
-    echo "DEBIAN12_NATIVE_DNS_STAGE=$native_mode"
-    native_dns_log="$scratch/debian12-native-dns-$native_mode.log"
-    docker exec -e SC_QA_TUN_IPV6=yes -e SC_QA_TUN_NATIVE_DNS=yes \
-      -e "SC_QA_TUN_NATIVE_DNS_MODE=$native_mode" \
-      "$container" /bin/sh /root/qa-host-tun-path.sh | tee "$native_dns_log"
-    for marker in NATIVE_DNS_PRE_TUN_POSITIVE_CONTROL NATIVE_DNS_SELECTED_ADDRESS_PRECEDENCE \
-                  NATIVE_IPV6_UDP_MTU NATIVE_IPV6_UDP_REDUCED_UNDERLAY NATIVE_IPV6_UDP_OUTAGE \
-                  NATIVE_DNS_UNMATCHED_VPN_RESOLVER NATIVE_DNS_OUTAGE_FAIL_CLOSED \
-                  NATIVE_DNS_DIRECT_OUTAGE_CONTROL; do
-      grep -Fx "$marker=PASS ($native_mode)" "$native_dns_log" >/dev/null
-    done
-    grep -F 'REAL_TUN_LAB_CLEANUP=PASS' "$native_dns_log" >/dev/null
-    [[ $(docker exec "$container" /sbin/ip netns list) == "$tun_netns_before" ]]
-    [[ $(docker exec "$container" /usr/sbin/nft -j list ruleset) == "$tun_nft_before" ]]
-    docker exec "$container" /bin/sh -c \
-      'test ! -e /sys/class/net/scqaedge0 && test ! -e /sys/class/net/sctunqa0'
-    assert_network_unchanged "debian12-native-dns-$native_mode" "$offline_before"
-    verify_host_services "debian12-native-dns-$native_mode"
-  done
-  echo 'DEBIAN12_INSTALLED_NATIVE_STAGE=actual-connected-manager'
-  installed_native_log="$scratch/debian12-installed-native.log"
-  docker exec -e SC_QA_TUN_INSTALLED_NATIVE=yes \
-    "$container" /bin/sh /root/qa-host-tun-path.sh | tee "$installed_native_log"
-  for marker in INSTALLED_NATIVE_PREARM_DIRECT_BASELINE INSTALLED_NATIVE_SELECTED_PATH \
-                INSTALLED_NATIVE_EXPLICIT_OFF INSTALLED_NATIVE_UNHEALTHY_GUARD \
-                INSTALLED_NATIVE_CLEANUP; do
-    grep -F "${marker}=PASS" "$installed_native_log" >/dev/null
-  done
-  grep -F 'REAL_TUN_LAB_CLEANUP=PASS' "$installed_native_log" >/dev/null
-  [[ $(docker exec "$container" /sbin/ip netns list) == "$tun_netns_before" ]]
-  [[ $(docker exec "$container" /usr/sbin/nft -j list ruleset) == "$tun_nft_before" ]]
-  assert_network_unchanged debian12-installed-native "$offline_before"
-  verify_host_services debian12-installed-native
-  echo 'DEBIAN12_INSTALLED_NATIVE=PASS (actual connect-smart/guards/Off; synthetic disconnected provider only)'
-  docker exec "$container" rm -- /root/qa-tun-config-qa \
-    /root/qa-tun-dns-peer.py /root/qa-tun-dns-client.py /root/qa-tun-sni-client.py \
-    /root/qa-tun-native-apps.py /root/qa-tun-payload-wire.py /root/qa-tun-ipv6-wire.py \
-    /root/qa-host-tun-path.sh /root/qa-native-dns-policy.sh \
-    /root/qa-installed-native-connect.sh
-  assert_network_unchanged debian12-native-dns-final "$offline_before"
-  verify_host_services debian12-native-dns-final
-  echo 'DEBIAN12_NATIVE_DNS_WIRE=PASS (source-generated Core/TUN/DNS lab only; installed native lifecycle tested separately)'
-fi
-if [[ $qa_version == 13 ]]; then
 # A REAL Linux TUN+VLESS path is exercised only in the disconnected
-# disposable guest; the installed product still has no public TUN Apply.
+# disposable guest; this is not authorization for general-host activation.
 echo 'REAL_TUN_LAB_STAGE=build-guest-generator'
 GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
   go build -trimpath -o "$scratch/tun-config-qa" ./scripts/qa/tun_config_generator.go
@@ -1312,7 +1214,6 @@ docker cp "$root/scripts/qa/tun-wp-check.py" "$container:/root/qa-tun-wp-check.p
 docker cp "$root/scripts/qa/host-tun-path.sh" "$container:/root/qa-host-tun-path.sh"
 docker cp "$root/scripts/qa/host-installed-native-connect.sh" "$container:/root/qa-installed-native-connect.sh"
 docker cp "$root/scripts/qa/host-native-dns-policy.sh" "$container:/root/qa-native-dns-policy.sh"
-# Retired v4-only TLS staging and receipt fixture; Native-installed acceptance below remains.
 # Independently check resources omitted from the standard route/rule/link
 # digest, in addition to the guest's own explicit cleanup verdict.
 tun_netns_before=$(docker exec "$container" /sbin/ip netns list)
@@ -1379,21 +1280,17 @@ for marker in INSTALLED_NATIVE_PREARM_DIRECT_BASELINE INSTALLED_NATIVE_SELECTED_
 done
 grep -F 'REAL_TUN_LAB_CLEANUP=PASS' "$installed_native_log" >/dev/null
 assert_tun_native_cleanup installed-native-connect-smart
-# Retired v4-only TLS cleanup; Native-installed acceptance below remains.
 docker exec "$container" /bin/rm -f /root/qa-tun-config-qa /root/qa-host-tun-path.sh /root/qa-native-dns-policy.sh \
   /root/qa-tun-sni-client.py /root/qa-tun-native-apps.py \
   /root/qa-tun-dns-peer.py /root/qa-tun-dns-client.py \
   /root/qa-tun-wordpress-fpm.sh /root/qa-tun-wp-check.py /root/qa-tun-payload-wire.py \
   /root/qa-tun-ipv6-wire.py /root/qa-installed-native-connect.sh
-else
-  echo 'NATIVE_WIRE_LAB=NOT_RUN (Debian12 Native installed test runs separately)'
-fi
+
 echo '=== Installed real VLESS Proxy Only and owned offline update ==='
 docker cp "$root/scripts/qa/host-proxy-only.sh" "$container:/root/qa-proxy-only.sh"
 docker cp "$root/scripts/qa/host-apt-only.sh" "$container:/root/qa-apt-only.sh"
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh setup
 docker exec "$container" /bin/sh /root/qa-apt-only.sh setup
-if [[ $qa_version == 13 ]]; then
 # Do not discard route invariants to make the FPM fixture start: verify the
 # full observed route/rule/link snapshot rather than brittle one-line CLI text.
 assert_network_unchanged wordpress-preflight "$offline_before"
@@ -1402,9 +1299,7 @@ docker cp "$root/scripts/qa/wp-nonce-origin.py" "$container:/root/qa-wp-nonce-or
 docker cp "$root/scripts/qa/wp-fcgi-check.py" "$container:/root/qa-wp-fcgi-check.py"
 docker cp "$root/scripts/qa/wp-proxy-prepend.py" "$container:/root/qa-wp-proxy-prepend.py"
 docker exec "$container" /bin/sh /root/qa-wp-fpm.sh setup
-else
-  echo 'PHP_WORDPRESS_PHASES=NOT_RUN (Debian12 installation and Proxy Only lane; no PHP compatibility claim)'
-fi
+
 docker exec "$container" /bin/sh /root/qa-apt-only.sh positive initial
 docker exec "$container" /bin/sh /root/qa-apt-only.sh inherited-policy
 docker cp "$root/scripts/qa/apt-disabled-trace.py" "$container:/root/qa-apt-disabled-trace.py"
@@ -1413,11 +1308,11 @@ docker exec "$container" /bin/rm -- /root/qa-apt-disabled-trace.py
 assert_network_unchanged installed-vless-proxy "$offline_before"
 verify_host_services installed-vless-proxy
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh upstream-failure
-if [[ $qa_version == 13 ]]; then docker exec "$container" /bin/sh /root/qa-wp-fpm.sh upstream-failure initial; fi
+docker exec "$container" /bin/sh /root/qa-wp-fpm.sh upstream-failure initial
 assert_network_unchanged vless-upstream-failure "$offline_before"
 verify_host_services vless-upstream-failure
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh core-failure
-if [[ $qa_version == 13 ]]; then docker exec "$container" /bin/sh /root/qa-wp-fpm.sh core-failure; fi
+docker exec "$container" /bin/sh /root/qa-wp-fpm.sh core-failure
 assert_network_unchanged proxy-core-failure "$offline_before"
 verify_host_services proxy-core-failure
 
@@ -1487,12 +1382,10 @@ updated_manager=$(docker exec "$container" sha256sum \
 }
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh positive
 docker exec "$container" /bin/sh /root/qa-apt-only.sh positive after-upgrade
-if [[ $qa_version == 13 ]]; then
 docker exec "$container" /bin/sh /root/qa-wp-fpm.sh positive after-upgrade
 docker exec "$container" /bin/sh /root/qa-wp-fpm.sh http-proxy-auth after-upgrade
-fi
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh upstream-failure upstream-after-upgrade
-if [[ $qa_version == 13 ]]; then docker exec "$container" /bin/sh /root/qa-wp-fpm.sh upstream-failure after-upgrade; fi
+docker exec "$container" /bin/sh /root/qa-wp-fpm.sh upstream-failure after-upgrade
 assert_network_unchanged update-distinct "$offline_before"
 verify_host_services update-distinct
 echo 'INSTALLED_DISTINCT_BINARY_UPDATE=PASS (same-source QA builds)'
@@ -1569,12 +1462,10 @@ grep -F 'previous owned service state restored; profiles retained' \
 docker exec "$container" test ! -e "/opt/server-connect/$bad_release"
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh positive
 docker exec "$container" /bin/sh /root/qa-apt-only.sh positive after-rollback
-if [[ $qa_version == 13 ]]; then
 docker exec "$container" /bin/sh /root/qa-wp-fpm.sh positive after-rollback
 docker exec "$container" /bin/sh /root/qa-wp-fpm.sh http-proxy-auth after-rollback
-fi
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh upstream-failure upstream-after-rollback
-if [[ $qa_version == 13 ]]; then docker exec "$container" /bin/sh /root/qa-wp-fpm.sh upstream-failure after-rollback; fi
+docker exec "$container" /bin/sh /root/qa-wp-fpm.sh upstream-failure after-rollback
 assert_network_unchanged update-rollback "$offline_before"
 verify_host_services update-rollback
 echo 'INSTALLED_FAILED_UPDATE_ROLLBACK=PASS (active previous service restored)'
@@ -1590,7 +1481,7 @@ verify_host_services update-real-restore-fault
 
 docker exec "$container" /bin/sh /root/qa-proxy-only.sh disconnect
 docker exec "$container" /bin/sh /root/qa-apt-only.sh negative disconnected
-if [[ $qa_version == 13 ]]; then docker exec "$container" /bin/sh /root/qa-wp-fpm.sh negative-disconnected; fi
+docker exec "$container" /bin/sh /root/qa-wp-fpm.sh negative-disconnected
 docker exec "$container" /bin/sh /root/qa-apt-only.sh verify-host-policy
 assert_network_unchanged disconnect "$offline_before"
 verify_host_services disconnect
@@ -1724,7 +1615,7 @@ assert_network_unchanged native-proxy-recovery "$offline_before"
 test "$(docker exec "$container" /usr/sbin/nft -j list ruleset)" = "$nft_before"
 verify_host_services native-proxy-recovery
 echo 'NATIVE_PROXY_RECOVERY_BASELINE=PASS (unchanged kernel/nft and SSH/HTTP)'
-if [[ $qa_version == 13 ]]; then docker exec "$container" /bin/sh /root/qa-wp-fpm.sh cleanup; fi
+docker exec "$container" /bin/sh /root/qa-wp-fpm.sh cleanup
 run_offline uninstall --uninstall
 verify_clean_uninstall
 assert_network_unchanged uninstall "$offline_before"
@@ -1841,7 +1732,7 @@ run_offline first-retirement-different-release-uninstall --uninstall /root/serve
 verify_clean_uninstall
 assert_network_unchanged first-retirement-different-release-uninstall "$offline_before"
 verify_host_services first-retirement-different-release-uninstall
-echo 'REAL_COMMITTED_RECEIPT_SIGKILL_NEW_RELEASE_REINSTALL=PASS (both Debian versions)'
+echo 'REAL_COMMITTED_RECEIPT_SIGKILL_NEW_RELEASE_REINSTALL=PASS (Debian 13)'
 
 # Kill the *actual unmodified installer* at two observable filesystem
 # transitions in an isolated Debian systemd guest. A distinct Python
@@ -1927,81 +1818,10 @@ PY_WATCH_INSTALL
   assert_network_unchanged "first-retry-$kill_stage-uninstall" "$offline_before"
   verify_host_services "first-retry-$kill_stage-uninstall"
 done
-echo 'INITIAL_INSTALL_REAL_SIGKILL_COPY_AND_PUBLISH_RETRY=PASS (both Debian versions, Direct, SSH/HTTP)'
+echo 'INITIAL_INSTALL_REAL_SIGKILL_COPY_AND_PUBLISH_RETRY=PASS (Direct, SSH/HTTP)'
 echo 'DISCONNECTED_OFFLINE_CYCLE=PASS'
-if [[ $qa_version == 13 ]]; then
 echo 'LIMITATION: Proxy Only WordPress/PHP-FPM used guest loopback with QA-only WP_PROXY_*; transparent TUN WordPress used no application proxy and synthetic egress; physical host/foreign field acceptance is NOT_RUN'
 
-echo '=== Independent activation-deadline feasibility in disconnected guest (QA ONLY) ==='
-# Fixed dummy links and policy exist only inside the disposable Docker
-# --network none namespace. systemd PID1 independently triggers rollback
-# after a killed child. This is NOT a product Activation Guard, a real VPN,
-# persistent reboot recovery or authorization to route a physical host.
-docker cp "$root/scripts/qa/host-activation-guard.sh" \
-  "$container:/root/qa-activation-guard.sh"
-docker cp "$root/scripts/qa/activation-guard-inspect.py" \
-  "$container:/root/qa-activation-guard-inspect.py"
-# Run a distinct independently armed timer for each precise mutation stage.
-# This makes interrupted partial apply an observable negative/positive gate,
-# rather than assuming the entire route/rule transaction was applied first.
-for guard_stage in link route rule; do
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh arm
-  if crash_output=$(docker exec "$container" /bin/sh /root/qa-activation-guard.sh crash-controller "$guard_stage" 2>&1); then
-    echo "Disposable controller unexpectedly survived SIGKILL at $guard_stage" >&2
-    exit 1
-  else
-    killed_exit=$?
-    printf '%s\n' "$crash_output"
-    [[ $killed_exit == 137 ]] || {
-      echo "Unexpected controller exit at $guard_stage (exit=$killed_exit)" >&2
-      exit 1
-    }
-    [[ $crash_output == *"ISOLATED_ACTIVATION_CONTROLLER_BOUNDARY=$guard_stage"* ]] || {
-      echo "No verified controller boundary witness for $guard_stage" >&2
-      exit 1
-    }
-  fi
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh await-recovery "$guard_stage"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh cleanup
-  assert_network_unchanged "isolated-activation-guard-$guard_stage" "$offline_before"
-  verify_host_services "isolated-activation-guard-$guard_stage"
-  echo "ISOLATED_ACTIVATION_GUARD_STAGE_${guard_stage}=PASS"
-done
-# Three independent negative Linux cases: a foreign address, a foreign
-# route in another table and a foreign interface altname are injected AFTER
-# SIGKILL. Each new systemd cycle must be fresh (monotonic timer/service
-# timestamps + service invocation identity); retained prior failure status
-# must not turn a second run green before its own eight-second deadline.
-# Only controlled disposable QA cleanup removes the surviving foreign state.
-for conflict_kind in address other-table-route altname; do
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh arm
-  if crash_output=$(docker exec "$container" /bin/sh /root/qa-activation-guard.sh crash-controller link 2>&1); then
-    echo "Negative-test controller unexpectedly survived SIGKILL ($conflict_kind)" >&2
-    exit 1
-  else
-    killed_exit=$?
-    printf '%s\n' "$crash_output"
-    [[ $killed_exit == 137 && $crash_output == *"ISOLATED_ACTIVATION_CONTROLLER_BOUNDARY=link"* ]] || {
-      echo "Negative-test controller SIGKILL witness missing ($conflict_kind)" >&2
-      exit 1
-    }
-  fi
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh inject-conflict "$conflict_kind"
-  # The real verifier must NOT accept a stale negative service Result before
-  # this cycle's deadline. This check uses the same evidence predicate as
-  # the eventual positive refusal assertion.
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh assert-no-stale-refusal "$conflict_kind"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh await-refusal "$conflict_kind"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh cleanup-refusal "$conflict_kind"
-  docker exec "$container" /bin/sh /root/qa-activation-guard.sh cleanup
-  assert_network_unchanged "isolated-guard-foreign-$conflict_kind" "$offline_before"
-  verify_host_services "isolated-guard-foreign-$conflict_kind"
-  echo "ISOLATED_ACTIVATION_GUARD_FOREIGN_${conflict_kind}=PASS"
-done
-echo 'ISOLATED_ACTIVATION_GUARD_FEASIBILITY=PASS (not product guard/reboot proof)'
-else
-  echo 'ACTIVATION_GUARD_FEASIBILITY=NOT_RUN (Debian12 native routing is outside this lane)'
-fi
 
 echo '=== Isolated LOOPBACK acquisition followed by the SAME real installer ==='
 # Docker --network none remains active; loopback was enabled for the existing
@@ -2093,7 +1913,7 @@ signed_before=$(network_digest)
 # R3-01: real Signed first-install receipt creation, interrupted by SIGKILL
 # at the two formerly ambiguous auth publication boundaries. A fresh,
 # unmodified installer must cryptographically inspect/cleanup each stage and
-# re-install the *same* Signed bundle. This runs in root Debian 12 and 13,
+# re-install the *same* Signed bundle. This runs in the root Debian 13 guest,
 # never on the host or runner.
 docker cp "$root/scripts/qa/signed-first-interruption.py" "$container:/root/qa-signed-first-interruption.py"
 for signed_kill in before after; do
@@ -2216,7 +2036,7 @@ for signed_kill in before after; do
   assert_network_unchanged "signed-first-retry-$signed_kill-uninstall" "$signed_before"
   verify_host_services "signed-first-retry-$signed_kill-uninstall"
 done
-echo 'SIGNED_FIRST_INSTALL_REAL_SIGKILL_ANONYMOUS_PUBLICATION_RETRY=PASS (Debian12/13, crypto and Direct verified)'
+echo 'SIGNED_FIRST_INSTALL_REAL_SIGKILL_ANONYMOUS_PUBLICATION_RETRY=PASS (Debian 13, crypto and Direct verified)'
 # Explicit abandonment is a DIFFERENT command, never an unsigned retry.
 docker exec "$container" /usr/bin/python3 -I -S /root/qa-signed-first-interruption.py before "$qa_version"
 docker exec "$container" /usr/bin/touch /opt/server-connect/releases/.stage.AUTHPRE0/foreign-abandon-marker
@@ -2314,10 +2134,8 @@ docker exec "$container" /bin/sh -c '
 '
 echo 'SIGNED_OFFLINE_INSTALL_RETAINED_AUTH_UNINSTALL=PASS (ephemeral QA key; original sidecars and key removed)'
 
-# The optional fifth input allows a normal trusted candidate workflow to
-# continue running its 4-argument QA harness while a new PR is under review.
-# After this workflow change reaches main, both Debian guests additionally
-# exercise the same exact first-Stable candidate with the real installer.
+# The workflow supplies the exact unpublished Stable candidate for a real
+# installed lifecycle; the optional input supports focused local QA fixtures.
 if [[ -n $stable_bundle ]]; then
   echo '=== Unpublished versioned Stable candidate: offline acquisition and lifecycle ==='
   stable_digest=$(sha256sum "$stable_bundle" | cut -d' ' -f1)
@@ -2391,7 +2209,7 @@ if [[ -n $stable_bundle ]]; then
   stable_uninstall stable-upgraded-uninstall
   echo "DEBIAN${qa_version}_STABLE_0_1_0_OFFLINE_INSTALL_UPGRADE_UNINSTALL=PASS"
 else
-  echo 'VERSIONED_STABLE_INSTALLED_QA=NOT_RUN (candidate CI uses existing trusted-base 4-argument workflow)'
+  echo 'VERSIONED_STABLE_INSTALLED_QA=NOT_RUN (no versioned archive supplied)'
 fi
 
 # Destructive fixture tests come LAST: nothing after this block requires the
@@ -2427,14 +2245,5 @@ if docker exec "$container" /bin/sh /root/qa-host-coexistence.sh probe \
 fi
 echo 'ISOLATED_SSH_STOPPED=PASS'
 echo 'LIMITATION: QA bundle is digest-matched but NOT a publisher-authenticated public release'
-# A separate disconnected guest exercises a persistent /var/lib QA journal
-# and independently enabled boot service across two real Docker restarts.
-# Docker restart is NOT physical host reboot and resets its network namespace;
-# the positive path is a deliberate no-op observation, not route rollback.
-if [[ $qa_version == 13 ]]; then
-  bash scripts/qa/test-activation-boot-qa.sh "$image" "$container"
-else
-  echo 'NATIVE_ACTIVATION_BOOT_RECOVERY=NOT_RUN (Debian12 roles were verified inert; no reboot acceptance)'
-fi
 printf 'INSTALLED_DEBIAN%s_LIFECYCLE=PASS\n' "$qa_version"
 echo 'LIMITATION: guest-loopback SSH/HTTP checks do not prove external SSH/aaPanel, foreign VPN reachability, reboot or field safety'

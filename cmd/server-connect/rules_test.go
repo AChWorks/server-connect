@@ -80,7 +80,7 @@ func TestRoutingRulesCLIWorkflowAndMenuParity(t *testing.T) {
 	os.Stdin = input
 	code, out, errOut := hostDriftCapturedOutput(t, func() int { return menu(m) })
 	os.Stdin = old
-	if code != 0 || !strings.Contains(out, "19 Routing Rules") ||
+	if code != 0 || !menuHasAction(out, "19") ||
 		!strings.Contains(out, "saved_not_applied") || !strings.Contains(out, "9.9.9.9/32") ||
 		!strings.Contains(out, "\"activation_ready\": false") {
 		t.Fatalf("menu output drift: exit=%d out=%s err=%s", code, out, errOut)

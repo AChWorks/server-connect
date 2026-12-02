@@ -2,7 +2,7 @@
 
 **Product goal:** [PROJECT-SPEC.md](PROJECT-SPEC.md). This document owns *how components interact*, how traffic is classified, and which host resources Server Connect may change. It does not record active Issues, test runs or the history of experimental implementations.
 
-## Selected implementation direction (2026-11-07)
+## Implementation direction
 
 The Owner selected **simplifying this same Server Connect product**: use the
 **official sing-box native Linux TUN, routing, DNS, and rule-set facilities**
@@ -12,7 +12,7 @@ official/mirror/offline distribution, and the canonical product requirements.
 Retire old QA-only native machinery only after replacement acceptance, rather
 than breaking Direct/Proxy Only or deleting negative safety evidence.
 
-The bounded new compiler/CLI entry point is
+The read-only compiler/CLI entry point is
 `smart-routing-rules preview-native`: it reads the selected saved profile and
 operator rules, generates one official-Core-owned `auto_route`/`auto_redirect`
 policy, checks that config against the pinned Core, and reports an opaque
@@ -40,8 +40,9 @@ The integrated native recovery now has a narrow current-boot, consumed
 Core-start-claim exception to clean only independently attested orphan
 rule bodies while rejecting alias/foreign references and preserving unknown
 ownership. See [the current guard rules](SAFETY-RECOVERY.md#native-inbound-reply-guard-issue-3-development-candidate).
-That source/isolated repair is **not yet physical crash-recovery acceptance
-for the current integrated candidate**; never flush unrelated host rules.
+Source/isolated proof alone is not physical crash-recovery acceptance;
+use the source-bound evidence linked from [Acceptance](ACCEPTANCE.md).
+Never flush unrelated host rules.
 
 ### Native Smart Routing candidate lifecycle (not general-host admitted)
 
@@ -105,11 +106,11 @@ Smart Routing. The old service might remain in systemd's failed bookkeeping
 after SIGKILL even when the hook has restored Direct; status must show that
 failed unit, never infer healthy from the missing recovery receipt.
 
-The **Debian 12 and 13 installed-host QA candidates** now exercise the
+The **Debian 13 installed-host QA candidate** exercises the
 installed `connect-smart` CLI, official-Core native systemd unit, both independent
 Guard timers, real selected VLESS versus manual Direct TCP/UDP/DNS paths, no
 selected Direct packet leak and exact five-inventory kernel restoration in
-isolated disconnected systemd guests. A deliberately missing authenticated
+an isolated disconnected systemd guest. A deliberately missing authenticated
 selected HTTPS endpoint must also produce autonomous Direct/off. These
 scenarios count as `PASS` **only on successful exact-candidate CI**; they do
 **not** prove a healthy selected HTTPS provider or a physical deployment.
@@ -122,7 +123,7 @@ inspector also recognizes Debian 12 numeric TCP protocol `6` and Debian 13
 `tcp`, but still requires the actual TCP counter and all other read-only
 selected route and capture evidence (see SAFETY-RECOVERY).
 The old v4 supervised trial and its service are no longer part of the
-new package or installed acceptance. Debian 12 and 13 instead run the same
+new package or installed acceptance. The current Debian 13 guest runs the
 Native `connect-smart` acceptance matrix.
 Earlier single-VM tests demonstrated narrower SIGKILL/foreign-object cases;
 they are not a different production runtime. The native policy has also passed
@@ -335,7 +336,7 @@ The retired `server-connect-smart-tun.service` is not in the new signed
 release manifest. The installer refuses to adopt an old copy of it in place.
 An authorized disposable QA host may first uninstall the old owned release
 and reset only its verified test-owned state, then install a fresh Native
-candidate. Production migration is not implied. The Debian 12/13 installed
+candidate. Production migration is not implied. The Debian 13 installed
 QA matrix runs actual Native `connect-smart`, DNS selected-path packet
 witnesses, Core exit/Off and exact rollback, not a second custom data plane.
 Source, guest and field acceptance remain distinct.

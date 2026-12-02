@@ -178,7 +178,7 @@ route, native capture
 hook/redirect, chain and reply-guard identity checks still apply. A
 missing/changed policy remains fail-closed, with independent Core stop
 and exact-owned Direct restoration.
-Success requires the exact-candidate Debian 12/13 installed lifecycle CI
+Success requires the exact-candidate Debian 13 installed lifecycle CI
 and separate physical evidence; a source fix alone is not acceptance.
 
 On normal Disconnect, Core exit, or a failed preflight, independent
@@ -289,7 +289,7 @@ silently return Direct. An independent Health failure or manual Disconnect
 triggers exact owned-resource cleanup and preserves saved profiles/rules.
 Ambiguous kernel resources or interrupted rollback retain the operation
 claim and report `UNCERTAIN`, never silently reset foreign ownership.
-Installed Debian 12/13 QA exercises the current Native Core, selected
+Installed Debian 13 QA exercises the current Native Core, selected
 VPN/Direct packet witnesses, missing HTTPS fallback, and verified Direct/off.
 The remaining physical field and healthy selected-HTTPS gates are separate.
 
@@ -401,8 +401,8 @@ journal is not an authorization for a new session.
 **Evidence boundary:** These source and local tests verify receipt and
 process-ancestry logic only. A working SSH connection after real activation,
 expiry with a physical server disconnected, actual pre/post host network
-inventories and selected VPN-path delivery still require exact-candidate
-installed/physical proof before first Stable. A new SSH command alone does
+inventories and selected VPN-path delivery require source- and path-bound
+installed/physical proof; see [Acceptance](ACCEPTANCE.md). A new SSH command alone does
 not prove preserved website traffic, upstream VPN health or arbitrary host
 safety. Provider-console recovery remains independent of the SSH gate.
 
