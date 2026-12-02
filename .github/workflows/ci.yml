@@ -24,6 +24,7 @@ jobs:
       installed: ${{ steps.select.outputs.installed }}
       fixtures: ${{ steps.select.outputs.fixtures }}
       race: ${{ steps.select.outputs.race }}
+      cli_smoke: ${{ steps.select.outputs.cli_smoke }}
       go_internal: ${{ steps.select.outputs.go_internal }}
       go_cmd: ${{ steps.select.outputs.go_cmd }}
       terminal: ${{ steps.select.outputs.terminal }}
@@ -294,7 +295,7 @@ jobs:
           # strict JSON, crash/restart semantics and nonblocking FIFO rejection.
           go test -race ./internal/sc -run '^(TestActivationJournal|TestSharedLifecycleFlock)' -count=1 -timeout=120s -v
       - name: Native CLI preflight and drift smoke
-        if: needs.scope.outputs.go == 'true'
+        if: needs.scope.outputs.go == 'true' || needs.scope.outputs.cli_smoke == 'true'
         run: |
           set -euo pipefail
           # GitHub's checkout is runner-owned inside this container. Trust

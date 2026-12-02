@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-LANES = frozenset(("go", "go_cmd", "go_internal", "race", "terminal",
+LANES = frozenset(("go", "go_cmd", "go_internal", "race", "cli_smoke", "terminal",
                    "package", "bootstrap", "online", "field", "policy",
                    "fixtures", "installed", "layout", "examples", "bootstrap_ux",
                    "package_contract"))
@@ -34,6 +34,10 @@ GUEST_GO_TESTS = {
     "smart_tun_native_nft_native_linux_test.go",
     "smart_native_lifecycle_linux_test.go",
 }
+# Inputs of the journal/shared-lifecycle -race command in Candidate QA.
+# The journal files contain the selected tests and their shared fixtures;
+# the subprocess helper remains conservatively included.
+RACE_GO_TESTS = {"profile_test.go", "isolated_subprocess_test.go"}
 # Current unprivileged internal tests do not drive the guest. New test
 # files are conservatively guest-relevant until their role is known.
 UNIT_GO_TESTS = {
@@ -113,12 +117,15 @@ def classify(paths):
                     name = path.removeprefix("internal/sc/")
                     if name in GUEST_GO_TESTS or name not in UNIT_GO_TESTS:
                         selected.add("installed")
-                    if name.startswith("activation_journal") or name == "isolated_subprocess_test.go":
+                    if (name.startswith("activation_journal") or name in RACE_GO_TESTS
+                            or (name not in UNIT_GO_TESTS and name not in GUEST_GO_TESTS)):
                         selected.add("race")
                 continue
             if path.endswith(".go"):
                 if path.startswith("cmd/server-connect/"):
-                    selected.add("go_cmd")
+                    # A built executable exercises dispatch, exit status and
+                    # structured output; test-only edits do not need it.
+                    selected.update(("go_cmd", "cli_smoke"))
                 else:
                     selected.add("go")
                 selected.update(("terminal", "installed"))

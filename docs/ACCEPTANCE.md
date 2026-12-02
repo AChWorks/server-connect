@@ -18,9 +18,9 @@ The [scope selector](../scripts/qa/ci-scope.py) uses the complete effective Git 
 | Changed inputs | Qualification |
 | --- | --- |
 | README, contributor instructions, documentation prose and catalog metadata | No product build or test. Only lightweight scope and required-check reconciliation. Executable distribution examples select their own shell fixture checks. |
-| Ordinary Go comments and neutral menu captions | Compare parsed tokens, preserving directives and action keys. Shorter/equivalent ASCII word layouts need no product tests; changed wrapping or Unicode selects only the PTY layout check. Safety/status copy, functional edits and uncertain inputs use the affected runtime lanes. |
-| Go source | Affected Go package(s), native prerequisites and selected runtime/terminal/installed checks. Internal runtime changes include dependent CLI and journal race checks. |
-| Go tests only | Relevant Go package; installed tests only for guest-related or unclassified internal test inputs. |
+| Ordinary Go comments and neutral menu captions | Compare parsed tokens, preserving directives, executable Go example-output expectations and action keys. Shorter/equivalent ASCII word layouts need no product tests; changed wrapping or Unicode selects only the PTY layout check. Safety/status copy, functional edits and uncertain inputs use the affected runtime lanes. |
+| Go source | Affected Go package(s), native prerequisites and selected runtime/terminal/installed checks. CLI runtime changes include process-level preflight/drift and invalid-argument smoke; internal runtime changes include dependent CLI and journal race checks. |
+| Go tests only | Relevant Go package and journal/shared-lifecycle race tests for their test/fixture inputs; installed tests only for guest-related or unclassified internal test inputs. |
 | Installer, release tools, bundle, dependency and dataset inputs | Relevant package, bootstrap, native online prerequisites and installed checks; shared or unknown inputs qualify conservatively. |
 | QA helpers, fixture tests, CI policy | Their corresponding qualification lanes, not unrelated product checks. Hermetic package-contract tests do not build packages. |
 

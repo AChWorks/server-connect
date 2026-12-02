@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/doc"
 	"go/parser"
 	"go/scanner"
 	"go/token"
@@ -27,13 +28,18 @@ type source struct {
 	valid  bool
 }
 
-func inspect(path string, menu bool) source {
+func inspect(path string, menu, testFile bool) source {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return source{}
 	}
 	fs := token.NewFileSet()
-	file, err := parser.ParseFile(fs, "source.go", data, parser.ParseComments|parser.SkipObjectResolution)
+	flags := parser.ParseComments | parser.SkipObjectResolution
+	if testFile {
+		// go/doc uses object resolution for external-package examples.
+		flags &^= parser.SkipObjectResolution
+	}
+	file, err := parser.ParseFile(fs, "source.go", data, flags)
 	if err != nil {
 		return source{}
 	}
@@ -108,6 +114,16 @@ func inspect(path string, menu bool) source {
 		}
 	}
 	tokens := []part{}
+	if testFile {
+		// The Go test loader itself uses doc.Examples. Bind the same
+		// executable expectations, including an explicitly empty output,
+		// unordered output and absence of output (example not run).
+		// Ordinary explanatory comments remain eligible for token comparison.
+		for _, example := range doc.Examples(file) {
+			tokens = append(tokens, part{token.COMMENT,
+				fmt.Sprintf("example:%q:%t:%t:%q", example.Name, example.EmptyOutput, example.Unordered, example.Output)})
+		}
+	}
 	if strings.Contains(header, "//go:build") || strings.Contains(header, "// +build") {
 		tokens = append(tokens, part{token.COMMENT, header})
 	}
@@ -142,8 +158,8 @@ func inspect(path string, menu bool) source {
 	return source{tokens, labels, lex.ErrorCount == 0}
 }
 
-func classify(old, new string, menu bool) string {
-	a, b := inspect(old, menu), inspect(new, menu)
+func classify(old, new string, menu, testFile bool) string {
+	a, b := inspect(old, menu, testFile), inspect(new, menu, testFile)
 	if !a.valid || !b.valid || len(a.tokens) != len(b.tokens) || len(a.labels) != len(b.labels) {
 		return "functional"
 	}
@@ -184,6 +200,8 @@ func main() {
 		os.Exit(2)
 	}
 	for i := 2; i < len(os.Args); i += 3 {
-		fmt.Println(classify(os.Args[i+1], os.Args[i+2], filepath.ToSlash(os.Args[i]) == "cmd/server-connect/operator_ui.go"))
+		path := filepath.ToSlash(os.Args[i])
+		fmt.Println(classify(os.Args[i+1], os.Args[i+2],
+			path == "cmd/server-connect/operator_ui.go", strings.HasSuffix(path, "_test.go")))
 	}
 }
